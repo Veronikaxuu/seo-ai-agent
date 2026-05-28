@@ -4,6 +4,7 @@ import DashboardLayout from './components/DashboardLayout'
 import SectionCard from './components/SectionCard'
 import {
   navigationItems,
+  placeholderMockSections,
   placeholderContent,
   type RouteId,
 } from './data/mockData'
@@ -90,6 +91,7 @@ function App() {
         <PlaceholderPage
           title={placeholderContent[currentRoute].title}
           description={placeholderContent[currentRoute].description}
+          sections={placeholderMockSections[currentRoute]}
         />
       }
     />

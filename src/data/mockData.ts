@@ -85,6 +85,17 @@ export type DataSourceRecord = {
   updatedAt: string
 }
 
+export type PlaceholderMockSection = {
+  title: string
+  tone: BadgeTone
+  items: Array<{
+    title: string
+    meta: string
+    status: string
+    statusTone: BadgeTone
+  }>
+}
+
 export const navigationItems: NavigationItem[] = [
   { id: 'dashboard', label: 'Dashboard 首页', helper: '总览' },
   { id: 'data-sources', label: '数据源管理', helper: 'Knowledge Hub' },
@@ -442,16 +453,85 @@ export const placeholderContent: Record<
   },
   'task-center': {
     title: '任务中心',
-    description: '用于查看生成中的任务队列、协作状态与人工处理节点。',
+    description: '管理保存的任务模板和草稿内容，支持后续继续生成、编辑或导出。',
   },
   records: {
     title: 'SEO文章生成记录',
-    description: '用于统一沉淀历史文章、版本迭代记录与复用情况。',
+    description: '查看通过「正式保存文章」保存到系统内的 SEO 文章资产，支持查看、改写、复制和导出。',
   },
   'export-settings': {
     title: '官网对接 / 导出设置',
     description: '用于配置导出格式、CMS 对接方式和发布前校验规则。',
   },
+}
+
+export const placeholderMockSections: Partial<
+  Record<Exclude<RouteId, 'dashboard' | 'article-generator' | 'rewrite-center' | 'data-sources'>, PlaceholderMockSection[]>
+> = {
+  'task-center': [
+    {
+      title: '任务模板',
+      tone: 'purple',
+      items: [
+        {
+          title: '保湿精华液产品介绍模板',
+          meta: '用于复用知识来源、内容 Brief、文章规则与 SEO 策略',
+          status: '模板',
+          statusTone: 'purple',
+        },
+        {
+          title: '中小企业SEO解决方案模板',
+          meta: '用于后续继续生成或调整目标受众与渠道',
+          status: '模板',
+          statusTone: 'purple',
+        },
+      ],
+    },
+    {
+      title: '草稿内容',
+      tone: 'yellow',
+      items: [
+        {
+          title: '玻尿酸保湿精华液产品介绍草稿',
+          meta: '已生成初稿，可继续编辑或进入正式保存流程',
+          status: '草稿',
+          statusTone: 'gray',
+        },
+        {
+          title: '敏感肌补水行业文章草稿',
+          meta: '待继续编辑并补充关键词策略',
+          status: '待继续编辑',
+          statusTone: 'yellow',
+        },
+      ],
+    },
+  ],
+  records: [
+    {
+      title: '正式文章资产',
+      tone: 'green',
+      items: [
+        {
+          title: '玻尿酸保湿精华液产品介绍',
+          meta: '产品介绍',
+          status: '已正式保存',
+          statusTone: 'green',
+        },
+        {
+          title: '2026年美妆行业内容趋势',
+          meta: '行业资讯',
+          status: '已正式保存',
+          statusTone: 'green',
+        },
+        {
+          title: 'AI内容运营工具对比',
+          meta: '对比测评',
+          status: '已正式保存',
+          statusTone: 'green',
+        },
+      ],
+    },
+  ],
 }
 
 export const websiteSourceTypeOptions: Option[] = [

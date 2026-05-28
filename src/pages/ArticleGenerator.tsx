@@ -82,6 +82,8 @@ function ArticleGenerator() {
   const [articlePreview, setArticlePreview] = useState<ArticlePreviewData>(defaultArticlePreview)
   const [saveStatus, setSaveStatus] = useState('已保存')
   const [toast, setToast] = useState('')
+  const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false)
+  const [templateName, setTemplateName] = useState('保湿精华液产品介绍模板')
   const [fileSearchQuery, setFileSearchQuery] = useState('')
   const [selectedFiles, setSelectedFiles] = useState<string[]>([])
   const [painPointsExpanded, setPainPointsExpanded] = useState(false)
@@ -155,7 +157,34 @@ function ArticleGenerator() {
 
   const handleSaveDraft = () => {
     setSaveStatus('已保存')
-    setToast('草稿已保存')
+    setToast('已保存为草稿，可在任务中心继续编辑。')
+  }
+
+  const handleSaveTemplate = () => {
+    setSaveStatus('已保存')
+    setToast('已保存为任务模板，可在任务中心查看')
+    setIsTemplateModalOpen(false)
+  }
+
+  const handleFormalSave = () => {
+    setSaveStatus('已保存')
+    setToast('文章已正式保存，可在 SEO文章生成记录中查看。')
+  }
+
+  const handleCopyFullText = async () => {
+    const fullText = [
+      generatedTitle,
+      ...articlePreview.sections.flatMap((section) => [section.heading, ...section.paragraphs]),
+      articlePreview.cta,
+    ].join('\n\n')
+
+    try {
+      await navigator.clipboard.writeText(fullText)
+    } catch {
+      // Ignore clipboard errors in the mock demo and still show success feedback.
+    }
+
+    setToast('已复制全文。')
   }
 
   const leftPanel = (
@@ -540,8 +569,8 @@ function ArticleGenerator() {
         <button type="button" className="button button--primary" onClick={handleGenerate}>
           生成文章
         </button>
-        <button type="button" className="button button--secondary" onClick={handleSaveDraft}>
-          保存草稿
+        <button type="button" className="button button--secondary" onClick={() => setIsTemplateModalOpen(true)}>
+          保存任务模板
         </button>
       </div>
     </div>
@@ -592,10 +621,13 @@ function ArticleGenerator() {
         description={`当前任务：${generatedTitle} · 预计字数 ${articlePreview.wordCount}`}
         aside={
           <div className="inline-actions">
-            <button type="button" className="button button--secondary button--small">
-              保存文章
+            <button type="button" className="button button--secondary button--small" onClick={handleSaveDraft}>
+              保存为草稿
             </button>
-            <a className="button button--primary button--small" href="#rewrite-center">
+            <button type="button" className="button button--primary button--small" onClick={handleFormalSave}>
+              正式保存文章
+            </button>
+            <a className="button button--secondary button--small" href="#rewrite-center">
               进入智能改写
             </a>
           </div>
@@ -621,17 +653,8 @@ function ArticleGenerator() {
         </article>
 
         <div className="preview-toolbar">
-          <button type="button" className="button button--secondary button--small" onClick={handleSaveDraft}>
-            保存文章
-          </button>
-          <a className="button button--secondary button--small" href="#rewrite-center">
-            进入智能改写
-          </a>
-          <button type="button" className="button button--secondary button--small">
-            复制内容
-          </button>
-          <button type="button" className="button button--secondary button--small">
-            导出 Markdown
+          <button type="button" className="button button--secondary button--small" onClick={handleCopyFullText}>
+            复制全文
           </button>
         </div>
       </SectionCard>
@@ -639,18 +662,55 @@ function ArticleGenerator() {
   )
 
   return (
-    <WorkspaceLayout
-      title={form.taskTitle}
-      subtitle="工作台模式：左侧配置文章参数与知识来源，右侧实时查看 mock 生成结果。"
-      statusLabel={saveStatus}
-      pageHeader={{
-        eyebrow: 'ARTICLE GENERATOR',
-        title: 'AI文章生成',
-        description: '选择知识来源、填写内容 Brief 和 SEO 策略，生成适合官网发布的 SEO 文章。',
-      }}
-      left={leftPanel}
-      right={rightPanel}
-    />
+    <>
+      <WorkspaceLayout
+        title={form.taskTitle}
+        subtitle="工作台模式：左侧配置文章参数与知识来源，右侧实时查看 mock 生成结果。"
+        statusLabel={saveStatus}
+        pageHeader={{
+          eyebrow: 'ARTICLE GENERATOR',
+          title: 'AI文章生成',
+          description: '选择知识来源、填写内容 Brief 和 SEO 策略，生成适合官网发布的 SEO 文章。',
+        }}
+        left={leftPanel}
+        right={rightPanel}
+      />
+
+      {isTemplateModalOpen ? (
+        <div className="modal-backdrop" role="presentation" onClick={() => setIsTemplateModalOpen(false)}>
+          <div
+            className="modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="save-template-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="modal-card__header">
+              <div>
+                <h2 id="save-template-title">保存任务模板</h2>
+                <p>将当前知识来源、内容 Brief、文章规则和 SEO 策略保存为可复用模板，后续可在任务中心继续使用。</p>
+              </div>
+            </div>
+            <label className="field field--full">
+              <span>任务模板名称</span>
+              <input
+                value={templateName}
+                placeholder="例如：保湿精华液产品介绍模板"
+                onChange={(event) => setTemplateName(event.target.value)}
+              />
+            </label>
+            <div className="modal-card__actions">
+              <button type="button" className="button button--secondary" onClick={() => setIsTemplateModalOpen(false)}>
+                取消
+              </button>
+              <button type="button" className="button button--primary" onClick={handleSaveTemplate}>
+                确认保存
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </>
   )
 }
 
