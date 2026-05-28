@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import SectionCard from '../components/SectionCard'
+import StatusBadge from '../components/StatusBadge'
 import WorkspaceLayout from '../components/WorkspaceLayout'
 import {
   articleStyleOptions,
-  historyArticles,
+  formalArticleRecords,
   optimizeGoalOptions,
   optimizedRewriteResult,
   repurposeChannelOptions,
@@ -12,13 +13,14 @@ import {
   repurposeToneOptions,
   rewriteStrengthOptions,
   wordAdjustOptions,
+  type FormalArticleRecord,
   type RewriteResult,
 } from '../data/mockData'
 
 type RewriteTab = 'optimize' | 'repurpose'
 
 type OptimizeForm = {
-  article: string
+  articleSearch: string
   originalContent: string
   goals: string[]
   strength: string
@@ -28,7 +30,8 @@ type OptimizeForm = {
 }
 
 type RepurposeForm = {
-  article: string
+  articleSearch: string
+  originalContent: string
   channel: string
   output: string
   audience: string
@@ -37,7 +40,7 @@ type RepurposeForm = {
 }
 
 const initialOptimizeForm: OptimizeForm = {
-  article: '玻尿酸保湿精华液产品介绍',
+  articleSearch: '',
   originalContent:
     '当前文章已经具备基本结构，但标题转化感不足，长尾关键词覆盖偏少，且正文部分还可以进一步增强问题导向。',
   goals: ['提升专业度', '增强 SEO 关键词覆盖', '优化标题和摘要'],
@@ -48,7 +51,8 @@ const initialOptimizeForm: OptimizeForm = {
 }
 
 const initialRepurposeForm: RepurposeForm = {
-  article: '玻尿酸保湿精华液产品介绍',
+  articleSearch: '',
+  originalContent: '',
   channel: '公众号',
   output: '长文',
   audience: '关注护肤、希望快速理解产品价值的泛用户',
@@ -58,9 +62,12 @@ const initialRepurposeForm: RepurposeForm = {
 
 function RewriteCenter() {
   const [activeTab, setActiveTab] = useState<RewriteTab>('optimize')
-  const [workspaceTitle, setWorkspaceTitle] = useState('智能改写中心')
   const [optimizeForm, setOptimizeForm] = useState<OptimizeForm>(initialOptimizeForm)
   const [repurposeForm, setRepurposeForm] = useState<RepurposeForm>(initialRepurposeForm)
+  const [selectedOptimizeArticle, setSelectedOptimizeArticle] = useState<FormalArticleRecord | null>(null)
+  const [selectedRepurposeArticle, setSelectedRepurposeArticle] = useState<FormalArticleRecord | null>(null)
+  const [isOptimizeSearchActive, setIsOptimizeSearchActive] = useState(false)
+  const [isRepurposeSearchActive, setIsRepurposeSearchActive] = useState(false)
   const [saveStatus, setSaveStatus] = useState('已保存')
   const [toast, setToast] = useState('')
   const [result, setResult] = useState<RewriteResult>(optimizedRewriteResult)
@@ -90,16 +97,39 @@ function RewriteCenter() {
 
   const handleOptimize = () => {
     setResult(optimizedRewriteResult)
-    setWorkspaceTitle(`智能改写中心 · ${optimizeForm.article}`)
     setSaveStatus('已保存')
     setToast('优化结果已生成')
   }
 
   const handleRepurpose = () => {
     setResult(repurposedRewriteResult)
-    setWorkspaceTitle(`智能改写中心 · ${repurposeForm.channel}`)
     setSaveStatus('已保存')
     setToast('再利用内容已生成')
+  }
+
+  const filteredOptimizeArticles = useMemo(() => {
+    const keyword = optimizeForm.articleSearch.trim()
+    if (!keyword) {
+      return formalArticleRecords
+    }
+    return formalArticleRecords.filter((item) => item.title.includes(keyword))
+  }, [optimizeForm.articleSearch])
+
+  const filteredRepurposeArticles = useMemo(() => {
+    const keyword = repurposeForm.articleSearch.trim()
+    if (!keyword) {
+      return formalArticleRecords
+    }
+    return formalArticleRecords.filter((item) => item.title.includes(keyword))
+  }, [repurposeForm.articleSearch])
+
+  const toggleChannel = (channel: string) => {
+    setSaveStatus('编辑中')
+    setToast('')
+    setRepurposeForm((current) => ({
+      ...current,
+      channel: current.channel === channel ? '' : channel,
+    }))
   }
 
   const leftPanel = (
@@ -125,18 +155,62 @@ function RewriteCenter() {
         <SectionCard title="内容优化" description="对已有文章进行质量提升和 SEO 优化。">
           <div className="form-grid">
             <label className="field field--full">
-              <span>选择历史文章</span>
-              <select value={optimizeForm.article} onChange={(event) => updateOptimizeField('article', event.target.value)}>
-                {historyArticles.map((item) => (
-                  <option key={item} value={item}>
-                    {item}
-                  </option>
-                ))}
-              </select>
+              <span>搜索正式文章</span>
+              <input
+                value={optimizeForm.articleSearch}
+                placeholder="输入文章标题，搜索已正式保存的 SEO 文章"
+                onFocus={() => setIsOptimizeSearchActive(true)}
+                onChange={(event) => updateOptimizeField('articleSearch', event.target.value)}
+              />
             </label>
+            {isOptimizeSearchActive || optimizeForm.articleSearch ? (
+              <div className="rewrite-search-results field--full">
+                {filteredOptimizeArticles.map((article) => (
+                  <button
+                    key={article.id}
+                    type="button"
+                    className="rewrite-search-item"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => {
+                      setSelectedOptimizeArticle(article)
+                      updateOptimizeField('articleSearch', article.title)
+                    }}
+                  >
+                    <div>
+                      <strong>{article.title}</strong>
+                      <p>{article.articleType} · {article.keywords}</p>
+                    </div>
+                    <StatusBadge label={article.status} tone="green" />
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            {selectedOptimizeArticle ? (
+              <div className="selected-article-card field--full">
+                <div>
+                  <strong>{selectedOptimizeArticle.title}</strong>
+                  <p>{selectedOptimizeArticle.articleType} · {selectedOptimizeArticle.keywords}</p>
+                </div>
+                <button
+                  type="button"
+                  className="selected-article-card__remove"
+                  onClick={() => {
+                    setSelectedOptimizeArticle(null)
+                    updateOptimizeField('articleSearch', '')
+                  }}
+                >
+                  取消选择
+                </button>
+              </div>
+            ) : null}
             <label className="field field--full">
-              <span>原始内容输入框</span>
-              <textarea rows={6} value={optimizeForm.originalContent} onChange={(event) => updateOptimizeField('originalContent', event.target.value)} />
+              <span>手动输入或粘贴文章内容</span>
+              <textarea
+                rows={6}
+                placeholder="如果不选择系统文章，也可以直接粘贴需要优化的文章内容"
+                value={optimizeForm.originalContent}
+                onChange={(event) => updateOptimizeField('originalContent', event.target.value)}
+              />
             </label>
             <div className="field field--full">
               <span>优化目标</span>
@@ -175,7 +249,12 @@ function RewriteCenter() {
             </label>
             <label className="field field--full">
               <span>SEO 优化关键词</span>
-              <textarea rows={3} value={optimizeForm.seoKeywords} onChange={(event) => updateOptimizeField('seoKeywords', event.target.value)} />
+              <textarea
+                rows={3}
+                placeholder="请输入需要强化的关键词，多个关键词用逗号分隔"
+                value={optimizeForm.seoKeywords}
+                onChange={(event) => updateOptimizeField('seoKeywords', event.target.value)}
+              />
             </label>
             <label className="field field--full">
               <span>字数调整</span>
@@ -198,24 +277,77 @@ function RewriteCenter() {
         <SectionCard title="内容再利用" description="把已有 SEO 文章改写成适合其他渠道的内容版本。">
           <div className="form-grid">
             <label className="field field--full">
-              <span>选择原始文章</span>
-              <select value={repurposeForm.article} onChange={(event) => updateRepurposeField('article', event.target.value)}>
-                {historyArticles.map((item) => (
-                  <option key={item} value={item}>
-                    {item}
-                  </option>
+              <span>搜索正式文章</span>
+              <input
+                value={repurposeForm.articleSearch}
+                placeholder="输入文章标题，搜索已正式保存的 SEO 文章"
+                onFocus={() => setIsRepurposeSearchActive(true)}
+                onChange={(event) => updateRepurposeField('articleSearch', event.target.value)}
+              />
+            </label>
+            {isRepurposeSearchActive || repurposeForm.articleSearch ? (
+              <div className="rewrite-search-results field--full">
+                {filteredRepurposeArticles.map((article) => (
+                  <button
+                    key={article.id}
+                    type="button"
+                    className="rewrite-search-item"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => {
+                      setSelectedRepurposeArticle(article)
+                      updateRepurposeField('articleSearch', article.title)
+                    }}
+                  >
+                    <div>
+                      <strong>{article.title}</strong>
+                      <p>{article.articleType} · {article.keywords}</p>
+                    </div>
+                    <StatusBadge label={article.status} tone="green" />
+                  </button>
                 ))}
-              </select>
+              </div>
+            ) : null}
+            {selectedRepurposeArticle ? (
+              <div className="selected-article-card field--full">
+                <div>
+                  <strong>{selectedRepurposeArticle.title}</strong>
+                  <p>{selectedRepurposeArticle.articleType} · {selectedRepurposeArticle.keywords}</p>
+                </div>
+                <button
+                  type="button"
+                  className="selected-article-card__remove"
+                  onClick={() => {
+                    setSelectedRepurposeArticle(null)
+                    updateRepurposeField('articleSearch', '')
+                  }}
+                >
+                  取消选择
+                </button>
+              </div>
+            ) : null}
+            <label className="field field--full">
+              <span>手动输入或粘贴原始内容</span>
+              <textarea
+                rows={6}
+                placeholder="如果不选择系统文章，也可以直接粘贴需要再利用的文章内容"
+                value={repurposeForm.originalContent}
+                onChange={(event) => updateRepurposeField('originalContent', event.target.value)}
+              />
             </label>
             <label className="field">
               <span>目标渠道</span>
-              <select value={repurposeForm.channel} onChange={(event) => updateRepurposeField('channel', event.target.value)}>
+              <div className="chip-group">
                 {repurposeChannelOptions.map((item) => (
-                  <option key={item.value} value={item.value}>
+                  <button
+                    key={item.value}
+                    type="button"
+                    className={`chip ${repurposeForm.channel === item.value ? 'chip--active' : ''}`}
+                    onClick={() => toggleChannel(item.value)}
+                  >
                     {item.label}
-                  </option>
+                  </button>
                 ))}
-              </select>
+              </div>
             </label>
             <label className="field">
               <span>输出形式</span>
@@ -229,7 +361,12 @@ function RewriteCenter() {
             </label>
             <label className="field field--full">
               <span>目标受众</span>
-              <textarea rows={3} value={repurposeForm.audience} onChange={(event) => updateRepurposeField('audience', event.target.value)} />
+              <textarea
+                rows={3}
+                placeholder="例如：对敏感肌护肤感兴趣的消费者，或企业内容运营人员"
+                value={repurposeForm.audience}
+                onChange={(event) => updateRepurposeField('audience', event.target.value)}
+              />
             </label>
             <label className="field">
               <span>语气风格</span>
@@ -243,7 +380,12 @@ function RewriteCenter() {
             </label>
             <label className="field">
               <span>保留关键词</span>
-              <input value={repurposeForm.keepKeywords} onChange={(event) => updateRepurposeField('keepKeywords', event.target.value)} />
+              <textarea
+                rows={3}
+                placeholder="请输入希望保留的关键词，多个关键词用逗号分隔"
+                value={repurposeForm.keepKeywords}
+                onChange={(event) => updateRepurposeField('keepKeywords', event.target.value)}
+              />
             </label>
           </div>
           <div className="workspace-action-bar workspace-action-bar--inline">
@@ -307,10 +449,14 @@ function RewriteCenter() {
 
   return (
     <WorkspaceLayout
-      title={workspaceTitle}
+      title="智能改写中心"
       subtitle="工作台模式：左侧配置优化目标与再利用参数，右侧实时展示 mock 改写结果。"
       statusLabel={saveStatus}
-      onTitleChange={setWorkspaceTitle}
+      pageHeader={{
+        eyebrow: 'REWRITE CENTER',
+        title: '智能改写中心',
+        description: '对正式保存的 SEO 文章进行质量优化或多渠道再利用，也支持手动粘贴内容进行改写。',
+      }}
       left={leftPanel}
       right={rightPanel}
     />

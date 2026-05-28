@@ -96,6 +96,14 @@ export type PlaceholderMockSection = {
   }>
 }
 
+export type FormalArticleRecord = {
+  id: string
+  title: string
+  articleType: string
+  keywords: string
+  status: string
+}
+
 export const navigationItems: NavigationItem[] = [
   { id: 'dashboard', label: 'Dashboard 首页', helper: '总览' },
   { id: 'data-sources', label: '数据源管理', helper: 'Knowledge Hub' },
@@ -442,6 +450,37 @@ export const repurposedRewriteResult: RewriteResult = {
   keywordTips: ['已保留核心 SEO 词', '正文减少参数化表达', '更适合社媒与知识平台传播'],
   channelAdvice: ['公众号适合加入开头故事化场景', '知乎适合补充对比观点', 'Newsletter 建议再压缩为 3 段摘要'],
 }
+
+export const formalArticleRecords: FormalArticleRecord[] = [
+  {
+    id: 'formal-001',
+    title: '玻尿酸保湿精华液产品介绍',
+    articleType: '产品介绍',
+    keywords: '玻尿酸、保湿、敏感肌',
+    status: '已正式保存',
+  },
+  {
+    id: 'formal-002',
+    title: '2026年美妆行业内容趋势',
+    articleType: '行业资讯',
+    keywords: '美妆趋势、内容营销、SEO',
+    status: '已正式保存',
+  },
+  {
+    id: 'formal-003',
+    title: 'AI内容运营工具对比',
+    articleType: '对比测评',
+    keywords: 'AI工具、内容运营、效率',
+    status: '已正式保存',
+  },
+  {
+    id: 'formal-004',
+    title: '敏感肌补水产品选择指南',
+    articleType: '问题解答',
+    keywords: '敏感肌、补水、护肤',
+    status: '已正式保存',
+  },
+]
 
 export const placeholderContent: Record<
   Exclude<RouteId, 'dashboard' | 'article-generator' | 'rewrite-center'>,
