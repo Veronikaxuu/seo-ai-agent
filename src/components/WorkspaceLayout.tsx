@@ -8,6 +8,11 @@ type WorkspaceLayoutProps = {
   onTitleChange?: (value: string) => void
   left: ReactNode
   right: ReactNode
+  pageHeader?: {
+    eyebrow: string
+    title: string
+    description: string
+  }
 }
 
 function WorkspaceLayout({
@@ -18,6 +23,7 @@ function WorkspaceLayout({
   onTitleChange,
   left,
   right,
+  pageHeader,
 }: WorkspaceLayoutProps) {
   return (
     <div className="workspace-layout">
@@ -26,21 +32,33 @@ function WorkspaceLayout({
           <a className="workspace-header__back" href={backHref}>
             Back
           </a>
-          <div>
-            <input
-              className="workspace-header__title"
-              value={title}
-              readOnly={!onTitleChange}
-              onChange={(event) => onTitleChange?.(event.target.value)}
-            />
-            <p>{subtitle}</p>
-          </div>
+          {!pageHeader ? (
+            <div>
+              <input
+                className="workspace-header__title"
+                value={title}
+                readOnly={!onTitleChange}
+                onChange={(event) => onTitleChange?.(event.target.value)}
+              />
+              <p>{subtitle}</p>
+            </div>
+          ) : null}
         </div>
         <div className="workspace-header__status">
           <span className="workspace-header__status-dot" />
           {statusLabel}
         </div>
       </header>
+
+      {pageHeader ? (
+        <section className="page-title-banner">
+          <div>
+            <span className="page-title-banner__tag">{pageHeader.eyebrow}</span>
+            <h1>{pageHeader.title}</h1>
+            <p>{pageHeader.description}</p>
+          </div>
+        </section>
+      ) : null}
 
       <div className="workspace-layout__body">
         <aside className="workspace-layout__left">{left}</aside>

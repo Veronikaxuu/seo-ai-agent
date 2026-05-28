@@ -177,17 +177,17 @@ function ArticleGenerator() {
           <div className="checkbox-panel">
             {knowledgeSourceOptions.map((item) => (
               <label
-                key={item}
-                className={`option-card ${form.selectedSources.includes(item) ? 'option-card--selected' : ''}`}
+                key={item.label}
+                className={`option-card ${form.selectedSources.includes(item.label) ? 'option-card--selected' : ''}`}
               >
                 <input
                   type="checkbox"
-                  checked={form.selectedSources.includes(item)}
-                  onChange={() => toggleSource(item)}
+                  checked={form.selectedSources.includes(item.label)}
+                  onChange={() => toggleSource(item.label)}
                 />
                 <div>
-                  <strong>{item}</strong>
-                  <span>代表使用该类别下的所有文件作为本次文章生成的知识来源</span>
+                  <strong>{item.label}</strong>
+                  <span>{item.description}</span>
                 </div>
               </label>
             ))}
@@ -554,14 +554,9 @@ function ArticleGenerator() {
       <SectionCard
         title="SEO 评分"
         description={articlePreview.seoSummary}
-        aside={<span className="score-pill">{articlePreview.seoScore}%</span>}
+        aside={<span className="score-pill">{articlePreview.seoScore}% 良好</span>}
       >
-        <div className="seo-score-panel">
-          <div>
-            <strong>{articlePreview.seoState}</strong>
-            <p>当前文章标题、关键词和结构较完整，适合进入优化或导出发布阶段。</p>
-          </div>
-        </div>
+        <div className="seo-score-panel" />
       </SectionCard>
 
       <SectionCard title="SEO 信息" description="编辑 Title Tag 和 Meta Description，模拟上线前优化流程。">
@@ -648,7 +643,11 @@ function ArticleGenerator() {
       title={form.taskTitle}
       subtitle="工作台模式：左侧配置文章参数与知识来源，右侧实时查看 mock 生成结果。"
       statusLabel={saveStatus}
-      onTitleChange={(value) => updateField('taskTitle', value)}
+      pageHeader={{
+        eyebrow: 'ARTICLE GENERATOR',
+        title: 'AI文章生成',
+        description: '选择知识来源、填写内容 Brief 和 SEO 策略，生成适合官网发布的 SEO 文章。',
+      }}
       left={leftPanel}
       right={rightPanel}
     />

@@ -8,6 +8,7 @@ import {
   type RouteId,
 } from './data/mockData'
 import ArticleGenerator from './pages/ArticleGenerator'
+import DataSourceManagement from './pages/DataSourceManagement'
 import Dashboard from './pages/Dashboard'
 import PlaceholderPage from './pages/PlaceholderPage'
 import RewriteCenter from './pages/RewriteCenter'
@@ -44,6 +45,18 @@ function App() {
     return (
       <DashboardLayout currentRoute={currentRoute} navigationItems={navigationItems}>
         <Dashboard />
+      </DashboardLayout>
+    )
+  }
+
+  if (currentRoute === 'data-sources') {
+    return (
+      <DashboardLayout
+        currentRoute={currentRoute}
+        navigationItems={navigationItems}
+        showTopbar={false}
+      >
+        <DataSourceManagement />
       </DashboardLayout>
     )
   }

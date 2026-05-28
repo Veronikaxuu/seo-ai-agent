@@ -38,6 +38,11 @@ export type QuickAction = {
   route: RouteId
 }
 
+export type KnowledgeSourceOption = {
+  label: string
+  description: string
+}
+
 export type Option = {
   label: string
   value: string
@@ -63,6 +68,21 @@ export type RewriteResult = {
   body: string[]
   keywordTips: string[]
   channelAdvice: string[]
+}
+
+export type ParsedResultItem = {
+  label: string
+  value: string | string[]
+}
+
+export type DataSourceRecord = {
+  id: string
+  name: string
+  type: '官网' | '文件' | '文章'
+  keywords: string
+  status: string
+  statusTone: BadgeTone
+  updatedAt: string
 }
 
 export const navigationItems: NavigationItem[] = [
@@ -176,12 +196,28 @@ export const quickActions: QuickAction[] = [
   },
 ]
 
-export const knowledgeSourceOptions = [
-  '企业官网资料',
-  '产品介绍 PDF',
-  '公司年度报告',
-  '行业文章资料',
-] as const
+export const knowledgeSourceOptions: KnowledgeSourceOption[] = [
+  {
+    label: '品牌与企业资料',
+    description: '用于提供企业背景、品牌定位、企业动态和可信背书。',
+  },
+  {
+    label: '产品与服务资料',
+    description: '用于提供产品功能、卖点、适用人群和服务细节。',
+  },
+  {
+    label: '行业与趋势资料',
+    description: '用于补充行业背景、趋势观点和内容选题。',
+  },
+  {
+    label: '竞品与市场资料',
+    description: '用于支持竞品对比、市场差异化和定位分析。',
+  },
+  {
+    label: '案例与用户问题资料',
+    description: '用于补充真实场景、FAQ、用户痛点和解决方案表达。',
+  },
+]
 
 export const fileSearchResults = [
   '玻尿酸保湿精华液产品介绍.pdf',
@@ -417,3 +453,163 @@ export const placeholderContent: Record<
     description: '用于配置导出格式、CMS 对接方式和发布前校验规则。',
   },
 }
+
+export const websiteSourceTypeOptions: Option[] = [
+  { label: '企业官网', value: '企业官网' },
+  { label: '产品页', value: '产品页' },
+  { label: '博客页', value: '博客页' },
+  { label: '竞品页面', value: '竞品页面' },
+]
+
+export const contentExtractionOptions: Option[] = [
+  { label: '智能识别正文（推荐）', value: '智能识别正文（推荐）' },
+  { label: '手动粘贴正文', value: '手动粘贴正文' },
+]
+
+export const fileTypeOptions: Option[] = [
+  { label: '产品介绍', value: '产品介绍' },
+  { label: '公司介绍', value: '公司介绍' },
+  { label: '年度报告', value: '年度报告' },
+  { label: '销售资料', value: '销售资料' },
+  { label: 'FAQ', value: 'FAQ' },
+]
+
+export const articleMaterialTypeOptions: Option[] = [
+  { label: '行业资讯', value: '行业资讯' },
+  { label: '竞品内容', value: '竞品内容' },
+  { label: '企业动态', value: '企业动态' },
+  { label: '产品案例', value: '产品案例' },
+]
+
+export const uploadedFileNames = [
+  '玻尿酸保湿精华液产品介绍.pdf',
+  '公司年度报告2026.docx',
+  '产品FAQ.md',
+] as const
+
+export const websiteKnowledgeCategoryMap: Record<string, string> = {
+  企业官网: '品牌与企业资料',
+  产品页: '产品与服务资料',
+  博客页: '行业与趋势资料',
+  竞品页面: '竞品与市场资料',
+}
+
+export const fileKnowledgeCategoryMap: Record<string, string> = {
+  产品介绍: '产品与服务资料',
+  公司介绍: '品牌与企业资料',
+  年度报告: '品牌与企业资料',
+  销售资料: '产品与服务资料',
+  FAQ: '案例与用户问题资料',
+}
+
+export const articleKnowledgeCategoryMap: Record<string, string> = {
+  行业资讯: '行业与趋势资料',
+  竞品内容: '竞品与市场资料',
+  企业动态: '品牌与企业资料',
+  产品案例: '案例与用户问题资料',
+}
+
+const websiteParsedResultBase: ParsedResultItem[] = [
+  { label: '页面标题', value: '企业官网首页｜专注敏感肌修护与科学护肤方案' },
+  {
+    label: '正文摘要',
+    value:
+      '系统识别到官网首页主要围绕品牌定位、核心产品、适用人群与服务承诺进行表达，内容适合作为品牌背书和产品介绍类文章的知识来源。',
+  },
+  { label: '企业名称', value: '润澈生物科技' },
+  {
+    label: '企业介绍',
+    value: '一家聚焦敏感肌护理和科学护肤解决方案的品牌企业，强调温和配方、成分透明与长期内容经营。',
+  },
+  { label: '产品 / 服务', value: ['玻尿酸保湿精华液', '修护面霜', '防晒乳', '官网内容代运营咨询'] },
+  { label: '核心卖点', value: ['温和补水', '屏障修护', '轻薄肤感', '成分专业可信'] },
+  { label: '目标客户', value: '关注敏感肌补水修护的消费者，以及需要官网 SEO 内容增长的企业客户。' },
+  { label: '行业关键词', value: ['敏感肌护理', '补水修护', '科学护肤', '官网 SEO'] },
+  { label: '长尾关键词建议', value: ['敏感肌适合什么补水精华', '秋冬修护精华怎么选', '官网产品介绍文章怎么写'] },
+]
+
+const fileParsedResultBase: ParsedResultItem[] = [
+  {
+    label: '文档摘要',
+    value:
+      '该资料主要介绍产品成分亮点、适用人群、使用场景与常见问题，可直接沉淀为产品知识库内容。',
+  },
+  { label: '产品信息', value: ['玻尿酸保湿精华液', '修护面霜组合方案', '日常护肤流程建议'] },
+  { label: '目标客户', value: '敏感肌、秋冬干燥肌、关注温和补水与修护的人群。' },
+  { label: '核心卖点', value: ['高保湿', '温和配方', '轻薄肤感', '搭配修护流程使用'] },
+  { label: '行业关键词', value: ['保湿精华液', '敏感肌补水', '玻尿酸功效', '护肤修护'] },
+  { label: '可生成文章主题', value: ['玻尿酸保湿精华液产品介绍', '敏感肌如何选择补水精华', '秋冬补水修护指南'] },
+]
+
+const articleParsedResultBase: ParsedResultItem[] = [
+  {
+    label: '文章摘要',
+    value:
+      '文章聚焦 2026 年内容营销与美妆行业趋势，强调品牌内容长期化、SEO 与 AI 搜索优化的重要性，适合作为行业洞察类参考资料。',
+  },
+  { label: '核心观点', value: ['内容资产化', '官网 SEO 长期投入', 'AI 搜索语义优化', '多渠道复用'] },
+  { label: '行业关键词', value: ['内容运营', '美妆行业趋势', 'AI SEO', '官网获客'] },
+  { label: '可复用选题', value: ['2026年美妆行业内容趋势', '为什么企业官网需要长期内容资产', 'AI 搜索时代的 SEO 写法变化'] },
+  { label: '参考价值标签', value: ['行业趋势', '竞品参考', '案例素材'] },
+]
+
+function withKnowledgeCategory(items: ParsedResultItem[], category: string): ParsedResultItem[] {
+  return [{ label: '系统归类', value: category }, ...items]
+}
+
+export function getWebsiteParsedResult(sourceType: string): ParsedResultItem[] {
+  return withKnowledgeCategory(
+    websiteParsedResultBase,
+    websiteKnowledgeCategoryMap[sourceType] ?? '品牌与企业资料',
+  )
+}
+
+export function getFileParsedResult(fileType: string): ParsedResultItem[] {
+  return withKnowledgeCategory(fileParsedResultBase, fileKnowledgeCategoryMap[fileType] ?? '产品与服务资料')
+}
+
+export function getArticleParsedResult(materialType: string): ParsedResultItem[] {
+  return withKnowledgeCategory(
+    articleParsedResultBase,
+    articleKnowledgeCategoryMap[materialType] ?? '行业与趋势资料',
+  )
+}
+
+export const configuredDataSources: DataSourceRecord[] = [
+  {
+    id: 'source-001',
+    name: '企业官网首页',
+    type: '官网',
+    keywords: '品牌、产品、SEO',
+    status: '已解析',
+    statusTone: 'green',
+    updatedAt: '2026-05-28',
+  },
+  {
+    id: 'source-002',
+    name: '玻尿酸保湿精华液产品介绍.pdf',
+    type: '文件',
+    keywords: '保湿、敏感肌、精华液',
+    status: '已解析',
+    statusTone: 'green',
+    updatedAt: '2026-05-28',
+  },
+  {
+    id: 'source-003',
+    name: '敏感肌补水行业文章.md',
+    type: '文章',
+    keywords: '敏感肌、补水、行业趋势',
+    status: '已解析',
+    statusTone: 'green',
+    updatedAt: '2026-05-27',
+  },
+  {
+    id: 'source-004',
+    name: '公司年度报告2026.docx',
+    type: '文件',
+    keywords: '公司介绍、产品线',
+    status: '解析中',
+    statusTone: 'yellow',
+    updatedAt: '2026-05-27',
+  },
+]
