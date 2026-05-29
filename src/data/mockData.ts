@@ -123,6 +123,23 @@ export type ContentRecord = {
   previewBody: string[]
 }
 
+export type WebsitePublishMethod = '手动复制发布' | '导出 Markdown' | '导出 HTML' | '模拟官网 API 对接'
+
+export type WebsiteDefaultSaveState = '保存为官网草稿' | '加入待发布列表'
+
+export type WebsiteRequestMethod = 'POST' | 'PUT'
+
+export type WebsiteContentFormat = 'JSON' | 'Markdown' | 'HTML'
+
+export type PendingPublishRecord = {
+  id: string
+  title: string
+  articleType: string
+  publishFormat: 'Markdown' | 'HTML' | '纯文本'
+  publishPath: string
+  queuedAt: string
+}
+
 export const navigationItems: NavigationItem[] = [
   { id: 'dashboard', label: 'Dashboard 首页', helper: '总览' },
   { id: 'data-sources', label: '数据源管理', helper: 'Knowledge Hub' },
@@ -573,6 +590,35 @@ export const contentRecordTimeRangeOptions: Option[] = [
   { label: '近30天', value: '近30天' },
 ]
 
+export const websitePublishMethodOptions: Option[] = [
+  { label: '手动复制发布', value: '手动复制发布' },
+  { label: '导出 Markdown', value: '导出 Markdown' },
+  { label: '导出 HTML', value: '导出 HTML' },
+  { label: '模拟官网 API 对接', value: '模拟官网 API 对接' },
+]
+
+export const websiteExportFormatOptions: Option[] = [
+  { label: 'Markdown', value: 'Markdown' },
+  { label: 'HTML', value: 'HTML' },
+  { label: '纯文本', value: '纯文本' },
+]
+
+export const websiteDefaultSaveStateOptions: Option[] = [
+  { label: '保存为官网草稿', value: '保存为官网草稿' },
+  { label: '加入待发布列表', value: '加入待发布列表' },
+]
+
+export const websiteRequestMethodOptions: Option[] = [
+  { label: 'POST', value: 'POST' },
+  { label: 'PUT', value: 'PUT' },
+]
+
+export const websiteContentFormatOptions: Option[] = [
+  { label: 'JSON', value: 'JSON' },
+  { label: 'Markdown', value: 'Markdown' },
+  { label: 'HTML', value: 'HTML' },
+]
+
 export const contentRecords: ContentRecord[] = [
   {
     id: 'content-001',
@@ -677,6 +723,33 @@ export const contentRecords: ContentRecord[] = [
       '文章整理了典型用户在换季敏感、空调房干燥等场景下的使用反馈与改善路径。',
       '可继续作为销售资料、问答文章和转化内容的基础素材。',
     ],
+  },
+]
+
+export const pendingPublishRecords: PendingPublishRecord[] = [
+  {
+    id: 'publish-001',
+    title: '玻尿酸保湿精华液产品介绍',
+    articleType: '产品介绍',
+    publishFormat: 'Markdown',
+    publishPath: '/blog/seo-articles',
+    queuedAt: '2026-05-29 18:20',
+  },
+  {
+    id: 'publish-002',
+    title: '2026年美妆行业内容趋势',
+    articleType: '行业资讯',
+    publishFormat: 'HTML',
+    publishPath: '/blog/industry',
+    queuedAt: '2026-05-29 17:10',
+  },
+  {
+    id: 'publish-003',
+    title: 'AI内容运营工具对比',
+    articleType: '对比测评',
+    publishFormat: 'Markdown',
+    publishPath: '/blog/tools',
+    queuedAt: '2026-05-28 19:40',
   },
 ]
 
