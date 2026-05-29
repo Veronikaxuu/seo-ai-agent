@@ -9,6 +9,7 @@ import {
   type RouteId,
 } from './data/mockData'
 import ArticleGenerator from './pages/ArticleGenerator'
+import ContentGenerationRecords from './pages/ContentGenerationRecords'
 import DataSourceManagement from './pages/DataSourceManagement'
 import Dashboard from './pages/Dashboard'
 import PlaceholderPage from './pages/PlaceholderPage'
@@ -75,6 +76,14 @@ function App() {
     return (
       <DashboardLayout currentRoute={currentRoute} navigationItems={navigationItems} showTopbar={false}>
         <TaskCenter />
+      </DashboardLayout>
+    )
+  }
+
+  if (currentRoute === 'records') {
+    return (
+      <DashboardLayout currentRoute={currentRoute} navigationItems={navigationItems} showTopbar={false}>
+        <ContentGenerationRecords />
       </DashboardLayout>
     )
   }

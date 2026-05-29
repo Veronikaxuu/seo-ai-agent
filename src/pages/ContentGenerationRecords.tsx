@@ -1,0 +1,341 @@
+import { useMemo, useState } from 'react'
+import SectionCard from '../components/SectionCard'
+import { articleTypeOptions, contentRecords, contentRecordTimeRangeOptions, type ContentRecord } from '../data/mockData'
+
+type TimeRangeFilter = '全部时间' | '今天' | '近7天' | '近30天'
+
+const MOCK_NOW = new Date('2026-05-29T23:59:59')
+
+function parseSavedAt(value: string) {
+  return new Date(value.replace(' ', 'T'))
+}
+
+function ContentGenerationRecords() {
+  const [records, setRecords] = useState<ContentRecord[]>(contentRecords)
+  const [keyword, setKeyword] = useState('')
+  const [articleType, setArticleType] = useState('全部文章类型')
+  const [timeRange, setTimeRange] = useState<TimeRangeFilter>('全部时间')
+  const [toast, setToast] = useState('')
+  const [detailRecord, setDetailRecord] = useState<ContentRecord | null>(null)
+  const [publishRecord, setPublishRecord] = useState<ContentRecord | null>(null)
+  const [publishFormat, setPublishFormat] = useState('Markdown')
+  const [publishPath, setPublishPath] = useState('/blog/seo-articles')
+  const [publishMethod, setPublishMethod] = useState('复制发布内容')
+  const [deleteRecord, setDeleteRecord] = useState<ContentRecord | null>(null)
+
+  const showToast = (message: string) => {
+    setToast(message)
+    window.setTimeout(() => {
+      setToast('')
+    }, 2200)
+  }
+
+  const filteredRecords = useMemo(() => {
+    return [...records]
+      .sort((left, right) => right.savedAt.localeCompare(left.savedAt))
+      .filter((record) => {
+        const normalizedKeyword = keyword.trim().toLowerCase()
+        const matchesKeyword =
+          !normalizedKeyword ||
+          record.title.toLowerCase().includes(normalizedKeyword) ||
+          record.keywords.some((item) => item.toLowerCase().includes(normalizedKeyword))
+
+        const matchesArticleType = articleType === '全部文章类型' || record.articleType === articleType
+
+        const matchesTimeRange =
+          timeRange === '全部时间' ||
+          (timeRange === '今天' && record.savedAt.startsWith('2026-05-29')) ||
+          (timeRange === '近7天' && (MOCK_NOW.getTime() - parseSavedAt(record.savedAt).getTime()) / 86400000 <= 7) ||
+          (timeRange === '近30天' && (MOCK_NOW.getTime() - parseSavedAt(record.savedAt).getTime()) / 86400000 <= 30)
+
+        return matchesKeyword && matchesArticleType && matchesTimeRange
+      })
+  }, [articleType, keyword, records, timeRange])
+
+  const resetFilters = () => {
+    setKeyword('')
+    setArticleType('全部文章类型')
+    setTimeRange('全部时间')
+  }
+
+  const confirmDelete = () => {
+    if (!deleteRecord) return
+    setRecords((current) => current.filter((item) => item.id !== deleteRecord.id))
+    setDeleteRecord(null)
+    showToast('已删除内容记录')
+  }
+
+  return (
+    <>
+      <div className="content-records-page">
+        <section className="page-title-banner">
+          <div>
+            <span className="page-title-banner__tag">Content Records</span>
+            <h1>内容生成记录</h1>
+            <p>查看和管理正式保存的 SEO 内容资产，支持搜索、筛选、查看、导出和发布准备。</p>
+          </div>
+          {toast ? <div className="toast-message toast-message--success">{toast}</div> : null}
+        </section>
+
+        <SectionCard title="筛选内容" description="按标题、关键词、文章类型和时间范围快速定位正式保存的内容资产。">
+          <div className="content-records-filters">
+            <label className="field">
+              <span>搜索内容</span>
+              <input
+                value={keyword}
+                placeholder="搜索文章标题或关键词"
+                onChange={(event) => setKeyword(event.target.value)}
+              />
+            </label>
+            <label className="field">
+              <span>文章类型</span>
+              <select value={articleType} onChange={(event) => setArticleType(event.target.value)}>
+                <option value="全部文章类型">全部文章类型</option>
+                {articleTypeOptions.map((item) => (
+                  <option key={item.value} value={item.value}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>时间范围</span>
+              <select value={timeRange} onChange={(event) => setTimeRange(event.target.value as TimeRangeFilter)}>
+                {contentRecordTimeRangeOptions.map((item) => (
+                  <option key={item.value} value={item.value}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="task-center-filters__action">
+              <button type="button" className="button button--secondary" onClick={resetFilters}>
+                清除筛选
+              </button>
+            </div>
+          </div>
+        </SectionCard>
+
+        <SectionCard title="内容列表" description="这里只展示正式保存的内容资产，不包含草稿、改写草稿或任务模板。">
+          {filteredRecords.length ? (
+            <div className="content-records-table">
+              <div className="content-records-table__head">
+                <span>文章标题</span>
+                <span>文章类型</span>
+                <span>SEO关键词</span>
+                <span>保存时间</span>
+                <span>操作</span>
+              </div>
+              {filteredRecords.map((record) => (
+                <div key={record.id} className="content-records-table__row">
+                  <strong>{record.title}</strong>
+                  <span>{record.articleType}</span>
+                  <div className="content-records-keywords">
+                    {record.keywords.slice(0, 2).map((item) => (
+                      <span key={item} className="keyword-tag">
+                        {item}
+                      </span>
+                    ))}
+                  </div>
+                  <span>{record.savedAt}</span>
+                  <div className="task-center-table__actions">
+                    <button type="button" onClick={() => setDetailRecord(record)}>
+                      查看
+                    </button>
+                    <button type="button" onClick={() => showToast('已模拟导出内容。')}>
+                      导出
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPublishRecord(record)
+                        setPublishFormat('Markdown')
+                        setPublishPath('/blog/seo-articles')
+                        setPublishMethod('复制发布内容')
+                      }}
+                    >
+                      发布准备
+                    </button>
+                    <button type="button" onClick={() => setDeleteRecord(record)}>
+                      删除
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="task-center-empty">
+              <strong>暂无匹配内容记录</strong>
+              <p>可以尝试清除筛选条件，或调整搜索关键词、文章类型和时间范围组合。</p>
+            </div>
+          )}
+        </SectionCard>
+      </div>
+
+      {detailRecord ? (
+        <div className="modal-backdrop" role="presentation" onClick={() => setDetailRecord(null)}>
+          <div
+            className="modal-card modal-card--wide"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="content-record-detail-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="modal-card__header">
+              <div>
+                <h2 id="content-record-detail-title">内容详情</h2>
+                <p>查看当前正式保存内容的基础信息、摘要和正文预览。</p>
+              </div>
+            </div>
+            <div className="record-detail">
+              <div className="record-detail__item">
+                <span>文章标题</span>
+                <strong>{detailRecord.title}</strong>
+              </div>
+              <div className="record-detail__item">
+                <span>文章类型</span>
+                <strong>{detailRecord.articleType}</strong>
+              </div>
+              <div className="record-detail__item">
+                <span>SEO关键词</span>
+                <div className="content-records-keywords">
+                  {detailRecord.keywords.map((item) => (
+                    <span key={item} className="keyword-tag">
+                      {item}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <div className="record-detail__item">
+                <span>Meta Description</span>
+                <strong>{detailRecord.metaDescription}</strong>
+              </div>
+              <div className="record-detail__item">
+                <span>文章摘要</span>
+                <strong>{detailRecord.summary}</strong>
+              </div>
+              <div className="record-detail__item">
+                <span>正文预览</span>
+                <div className="record-detail__body">
+                  {detailRecord.previewBody.map((paragraph) => (
+                    <p key={paragraph}>{paragraph}</p>
+                  ))}
+                </div>
+              </div>
+              <div className="record-detail__item">
+                <span>保存时间</span>
+                <strong>{detailRecord.savedAt}</strong>
+              </div>
+            </div>
+            <div className="modal-card__actions">
+              <button type="button" className="button button--secondary" onClick={() => setDetailRecord(null)}>
+                关闭
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {publishRecord ? (
+        <div className="modal-backdrop" role="presentation" onClick={() => setPublishRecord(null)}>
+          <div
+            className="modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="publish-prep-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="modal-card__header">
+              <div>
+                <h2 id="publish-prep-title">发布准备</h2>
+                <p>设置发布格式和输出方式，为后续官网发布或导出做准备。</p>
+              </div>
+            </div>
+            <div className="form-grid">
+              <label className="field field--full">
+                <span>文章标题</span>
+                <input value={publishRecord.title} readOnly />
+              </label>
+              <label className="field">
+                <span>发布格式</span>
+                <select value={publishFormat} onChange={(event) => setPublishFormat(event.target.value)}>
+                  <option value="Markdown">Markdown</option>
+                  <option value="HTML">HTML</option>
+                  <option value="纯文本">纯文本</option>
+                </select>
+              </label>
+              <label className="field">
+                <span>发布方式</span>
+                <select value={publishMethod} onChange={(event) => setPublishMethod(event.target.value)}>
+                  <option value="复制发布内容">复制发布内容</option>
+                  <option value="加入待发布列表">加入待发布列表</option>
+                </select>
+              </label>
+              <label className="field field--full">
+                <span>发布路径</span>
+                <input value={publishPath} onChange={(event) => setPublishPath(event.target.value)} />
+              </label>
+            </div>
+            <div className="modal-card__actions modal-card__actions--split">
+              <button type="button" className="button button--secondary" onClick={() => setPublishRecord(null)}>
+                取消
+              </button>
+              <button
+                type="button"
+                className="button button--secondary"
+                onClick={() => {
+                  setPublishRecord(null)
+                  showToast('已复制发布内容。')
+                }}
+              >
+                复制发布内容
+              </button>
+              <button
+                type="button"
+                className="button button--primary"
+                onClick={() => {
+                  setPublishRecord(null)
+                  showToast('已加入待发布列表，可在官网对接 / 导出设置中继续处理。')
+                }}
+              >
+                加入待发布列表
+              </button>
+              <a className="button button--secondary" href="#export-settings" onClick={() => setPublishRecord(null)}>
+                去官网对接设置
+              </a>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {deleteRecord ? (
+        <div className="modal-backdrop" role="presentation" onClick={() => setDeleteRecord(null)}>
+          <div
+            className="modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-record-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="modal-card__header">
+              <div>
+                <h2 id="delete-record-title">删除内容记录</h2>
+                <p>确定要删除这篇内容记录吗？</p>
+              </div>
+            </div>
+            <div className="modal-card__actions">
+              <button type="button" className="button button--secondary" onClick={() => setDeleteRecord(null)}>
+                取消
+              </button>
+              <button type="button" className="button button--primary" onClick={confirmDelete}>
+                确认删除
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </>
+  )
+}
+
+export default ContentGenerationRecords

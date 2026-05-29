@@ -112,13 +112,24 @@ export type TaskCenterRecord = {
   savedAt: string
 }
 
+export type ContentRecord = {
+  id: string
+  title: string
+  articleType: string
+  keywords: string[]
+  savedAt: string
+  metaDescription: string
+  summary: string
+  previewBody: string[]
+}
+
 export const navigationItems: NavigationItem[] = [
   { id: 'dashboard', label: 'Dashboard 首页', helper: '总览' },
   { id: 'data-sources', label: '数据源管理', helper: 'Knowledge Hub' },
   { id: 'article-generator', label: 'AI文章生成', helper: 'Generator' },
   { id: 'rewrite-center', label: '智能改写中心', helper: 'Rewrite Lab' },
   { id: 'task-center', label: '任务中心', helper: 'Queue' },
-  { id: 'records', label: 'SEO文章生成记录', helper: 'History' },
+  { id: 'records', label: '内容生成记录', helper: 'History' },
   { id: 'export-settings', label: '官网对接 / 导出设置', helper: 'Export' },
 ]
 
@@ -555,6 +566,120 @@ export const taskCenterRecords: TaskCenterRecord[] = [
   },
 ]
 
+export const contentRecordTimeRangeOptions: Option[] = [
+  { label: '全部时间', value: '全部时间' },
+  { label: '今天', value: '今天' },
+  { label: '近7天', value: '近7天' },
+  { label: '近30天', value: '近30天' },
+]
+
+export const contentRecords: ContentRecord[] = [
+  {
+    id: 'content-001',
+    title: '玻尿酸保湿精华液产品介绍',
+    articleType: '产品介绍',
+    keywords: ['玻尿酸', '保湿精华', '敏感肌'],
+    savedAt: '2026-05-29 17:30',
+    metaDescription: '围绕玻尿酸保湿精华液的功效、适用人群和使用场景展开，适合官网 SEO 与转化承接。',
+    summary: '正式保存的产品介绍类内容，强调补水修护卖点和敏感肌适用场景。',
+    previewBody: [
+      '这篇文章围绕产品核心卖点、适用人群和使用建议展开，适合作为企业官网的产品介绍型 SEO 内容。',
+      '正文同时补充了 FAQ 和自然语言问答表达，便于后续继续用于 AI 搜索优化和渠道再利用。',
+    ],
+  },
+  {
+    id: 'content-002',
+    title: '2026年美妆行业内容趋势',
+    articleType: '行业资讯',
+    keywords: ['美妆趋势', '内容营销', 'SEO'],
+    savedAt: '2026-05-29 16:20',
+    metaDescription: '总结美妆行业的内容营销趋势、SEO 布局方向和品牌内容建设机会。',
+    summary: '行业趋势文章，适合作为品牌内容策略输入和选题参考。',
+    previewBody: [
+      '文章聚焦 2026 年美妆行业内容趋势，包括渠道变化、用户搜索行为和品牌官网内容结构升级。',
+      '适合内容团队用作行业观察、专题策划和 SEO 选题池补充。',
+    ],
+  },
+  {
+    id: 'content-003',
+    title: 'AI内容运营工具对比',
+    articleType: '对比测评',
+    keywords: ['AI工具', '内容运营', '效率'],
+    savedAt: '2026-05-28 18:40',
+    metaDescription: '对比多类 AI 内容运营工具的能力边界、使用门槛和效率收益。',
+    summary: '正式保存的对比测评文章，用于支持工具选型和官网内容沉淀。',
+    previewBody: [
+      '文章通过能力维度、适用场景和团队协作成本，对不同 AI 内容运营工具进行了结构化比较。',
+      '后续可继续拆分为 FAQ、渠道摘要卡片或销售资料。',
+    ],
+  },
+  {
+    id: 'content-004',
+    title: '敏感肌补水产品选择指南',
+    articleType: '问题解答',
+    keywords: ['敏感肌', '补水', '护肤'],
+    savedAt: '2026-05-28 15:10',
+    metaDescription: '从用户问题出发，解释敏感肌如何选择补水产品以及常见误区。',
+    summary: '面向问题检索场景的问答型内容，适合承接高意图搜索流量。',
+    previewBody: [
+      '文章采用问题导向结构，从肤质判断、成分选择和使用频率三个角度回应用户疑问。',
+      '内容兼顾可读性与专业表达，适合作为 FAQ 与 SEO 长尾词承接内容。',
+    ],
+  },
+  {
+    id: 'content-005',
+    title: '中小企业官网SEO解决方案',
+    articleType: '解决方案',
+    keywords: ['官网SEO', '内容增长', '企业官网'],
+    savedAt: '2026-05-27 14:30',
+    metaDescription: '围绕中小企业官网内容增长诉求，提供可执行的 SEO 解决方案框架。',
+    summary: '解决方案类内容，适合官网服务页和咨询转化场景。',
+    previewBody: [
+      '文章从现状诊断、内容策略、知识库沉淀和发布机制四个部分展开，帮助中小企业建立官网 SEO 增长闭环。',
+      '适合进一步拆解为销售物料和客户教育文章。',
+    ],
+  },
+  {
+    id: 'content-006',
+    title: '秋冬补水护肤产品合集',
+    articleType: '合集清单',
+    keywords: ['秋冬护肤', '补水产品', '护肤推荐'],
+    savedAt: '2026-05-27 11:20',
+    metaDescription: '围绕秋冬补水需求整理的产品合集内容，兼顾搜索流量和导购价值。',
+    summary: '合集清单型内容，适合专题页和季节性内容运营。',
+    previewBody: [
+      '文章按肤质和使用场景进行分类推荐，帮助用户更快筛选适合自己的补水产品。',
+      '内容中保留了专题导购和 CTA 结构，便于后续发布准备。',
+    ],
+  },
+  {
+    id: 'content-007',
+    title: '日常精简护肤流程',
+    articleType: '教程指南',
+    keywords: ['精简护肤', '护肤流程', '日常护肤'],
+    savedAt: '2026-05-26 09:40',
+    metaDescription: '为忙碌用户设计的精简护肤流程指南，突出步骤清晰和可执行性。',
+    summary: '教程指南类内容，适合知识型流量获取和社媒再利用。',
+    previewBody: [
+      '文章通过清晨和夜间两条主线，说明如何在有限时间内完成高效护肤流程。',
+      '结构清晰、步骤明确，适合继续拆分成图文摘要或 FAQ 模块。',
+    ],
+  },
+  {
+    id: 'content-008',
+    title: '玻尿酸精华液用户案例分析',
+    articleType: '案例分析',
+    keywords: ['玻尿酸精华', '用户案例', '补水修护'],
+    savedAt: '2026-05-26 08:50',
+    metaDescription: '基于真实使用场景和问题反馈，对玻尿酸精华液的效果与适用人群进行案例分析。',
+    summary: '案例分析类正式内容，适合增强产品可信度和场景化表达。',
+    previewBody: [
+      '文章整理了典型用户在换季敏感、空调房干燥等场景下的使用反馈与改善路径。',
+      '可继续作为销售资料、问答文章和转化内容的基础素材。',
+    ],
+  },
+]
+
 export const placeholderContent: Record<
   Exclude<RouteId, 'dashboard' | 'article-generator' | 'rewrite-center'>,
   { title: string; description: string }
@@ -568,8 +693,8 @@ export const placeholderContent: Record<
     description: '管理保存的任务模板和草稿内容，支持后续继续生成、编辑或导出。',
   },
   records: {
-    title: 'SEO文章生成记录',
-    description: '查看通过「正式保存文章」保存到系统内的 SEO 文章资产，支持查看、改写、复制和导出。',
+    title: '内容生成记录',
+    description: '查看和管理正式保存的 SEO 内容资产，支持搜索、筛选、查看、导出和发布准备。',
   },
   'export-settings': {
     title: '官网对接 / 导出设置',
