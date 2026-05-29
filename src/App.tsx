@@ -13,6 +13,7 @@ import DataSourceManagement from './pages/DataSourceManagement'
 import Dashboard from './pages/Dashboard'
 import PlaceholderPage from './pages/PlaceholderPage'
 import RewriteCenter from './pages/RewriteCenter'
+import TaskCenter from './pages/TaskCenter'
 import WorkspaceLayout from './components/WorkspaceLayout'
 
 const allRoutes: RouteId[] = [
@@ -68,6 +69,14 @@ function App() {
 
   if (currentRoute === 'rewrite-center') {
     return <RewriteCenter />
+  }
+
+  if (currentRoute === 'task-center') {
+    return (
+      <DashboardLayout currentRoute={currentRoute} navigationItems={navigationItems} showTopbar={false}>
+        <TaskCenter />
+      </DashboardLayout>
+    )
   }
 
   return (

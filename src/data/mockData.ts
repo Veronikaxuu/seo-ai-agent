@@ -104,6 +104,14 @@ export type FormalArticleRecord = {
   status: string
 }
 
+export type TaskCenterRecord = {
+  id: string
+  name: string
+  taskType: '文章草稿' | '模板草稿'
+  articleType: string | null
+  savedAt: string
+}
+
 export const navigationItems: NavigationItem[] = [
   { id: 'dashboard', label: 'Dashboard 首页', helper: '总览' },
   { id: 'data-sources', label: '数据源管理', helper: 'Knowledge Hub' },
@@ -479,6 +487,71 @@ export const formalArticleRecords: FormalArticleRecord[] = [
     articleType: '问题解答',
     keywords: '敏感肌、补水、护肤',
     status: '已正式保存',
+  },
+]
+
+export const taskTypeOptions: Option[] = [
+  { label: '全部任务类型', value: '全部任务类型' },
+  { label: '文章草稿', value: '文章草稿' },
+  { label: '模板草稿', value: '模板草稿' },
+]
+
+export const taskCenterRecords: TaskCenterRecord[] = [
+  {
+    id: 'task-center-001',
+    name: '玻尿酸保湿精华液产品介绍',
+    taskType: '文章草稿',
+    articleType: '产品介绍',
+    savedAt: '2026-05-29 16:30',
+  },
+  {
+    id: 'task-center-002',
+    name: '敏感肌补水产品选择指南',
+    taskType: '文章草稿',
+    articleType: '问题解答',
+    savedAt: '2026-05-29 15:20',
+  },
+  {
+    id: 'task-center-003',
+    name: '2026年美妆行业内容趋势',
+    taskType: '文章草稿',
+    articleType: '行业资讯',
+    savedAt: '2026-05-29 14:10',
+  },
+  {
+    id: 'task-center-004',
+    name: 'AI内容运营工具对比',
+    taskType: '文章草稿',
+    articleType: '对比测评',
+    savedAt: '2026-05-28 18:40',
+  },
+  {
+    id: 'task-center-005',
+    name: '保湿精华液产品介绍模板',
+    taskType: '模板草稿',
+    articleType: null,
+    savedAt: '2026-05-28 17:20',
+  },
+  {
+    id: 'task-center-006',
+    name: '中小企业SEO解决方案模板',
+    taskType: '模板草稿',
+    articleType: null,
+    savedAt: '2026-05-28 16:05',
+  },
+  {
+    id: 'task-center-007',
+    name: '官网SEO内容增长模板',
+    taskType: '模板草稿',
+    articleType: null,
+    savedAt: '2026-05-27 19:30',
+  },
+  {
+    id: 'task-center-008',
+    name: '防晒霜品牌推荐草稿',
+    taskType: '文章草稿',
+    articleType: '合集清单',
+    savedAt: '2026-05-27 13:45',
   },
 ]
 
