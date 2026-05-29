@@ -27,12 +27,12 @@ function WorkspaceLayout({
 }: WorkspaceLayoutProps) {
   return (
     <div className="workspace-layout">
-      <header className="workspace-header">
-        <div className="workspace-header__left">
-          <a className="workspace-header__back" href={backHref}>
-            Back
-          </a>
-          {!pageHeader ? (
+      {!pageHeader ? (
+        <header className="workspace-header">
+          <div className="workspace-header__left">
+            <a className="workspace-header__back" href={backHref}>
+              Back
+            </a>
             <div>
               <input
                 className="workspace-header__title"
@@ -42,17 +42,26 @@ function WorkspaceLayout({
               />
               <p>{subtitle}</p>
             </div>
-          ) : null}
-        </div>
-        <div className="workspace-header__status">
-          <span className="workspace-header__status-dot" />
-          {statusLabel}
-        </div>
-      </header>
+          </div>
+          <div className="workspace-header__status">
+            <span className="workspace-header__status-dot" />
+            {statusLabel}
+          </div>
+        </header>
+      ) : null}
 
       {pageHeader ? (
-        <section className="page-title-banner">
-          <div>
+        <section className="page-title-banner page-title-banner--workspace">
+          <div className="page-title-banner__toolbar">
+            <a className="workspace-header__back" href={backHref}>
+              Back
+            </a>
+            <div className="workspace-header__status">
+              <span className="workspace-header__status-dot" />
+              {statusLabel}
+            </div>
+          </div>
+          <div className="page-title-banner__content page-title-banner__content--workspace">
             <span className="page-title-banner__tag">{pageHeader.eyebrow}</span>
             <h1>{pageHeader.title}</h1>
             <p>{pageHeader.description}</p>
