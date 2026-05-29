@@ -752,6 +752,13 @@
   color: var(--text-light);
 }
 
+.field__counter {
+  justify-self: end;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--text-light);
+}
+
 .field input,
 .field textarea,
 .field select,

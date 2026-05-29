@@ -22,6 +22,7 @@ type RewriteTab = 'optimize' | 'repurpose'
 type OptimizeForm = {
   articleSearch: string
   originalContent: string
+  requestDescription: string
   goals: string[]
   strength: string
   style: string
@@ -32,6 +33,7 @@ type OptimizeForm = {
 type RepurposeForm = {
   articleSearch: string
   originalContent: string
+  requestDescription: string
   channel: string
   output: string
   audience: string
@@ -43,6 +45,7 @@ const initialOptimizeForm: OptimizeForm = {
   articleSearch: '',
   originalContent:
     '当前文章已经具备基本结构，但标题转化感不足，长尾关键词覆盖偏少，且正文部分还可以进一步增强问题导向。',
+  requestDescription: '',
   goals: ['提升专业度', '增强 SEO 关键词覆盖', '优化标题和摘要'],
   strength: '中度',
   style: '专业可信',
@@ -53,6 +56,7 @@ const initialOptimizeForm: OptimizeForm = {
 const initialRepurposeForm: RepurposeForm = {
   articleSearch: '',
   originalContent: '',
+  requestDescription: '',
   channel: '公众号',
   output: '长文',
   audience: '关注护肤、希望快速理解产品价值的泛用户',
@@ -84,6 +88,14 @@ function RewriteCenter() {
     setRepurposeForm((current) => ({ ...current, [key]: value }))
   }
 
+  const handleOptimizeRequestChange = (value: string) => {
+    updateOptimizeField('requestDescription', value.slice(0, 200))
+  }
+
+  const handleRepurposeRequestChange = (value: string) => {
+    updateRepurposeField('requestDescription', value.slice(0, 200))
+  }
+
   const toggleGoal = (goal: string) => {
     setSaveStatus('编辑中')
     setToast('')
@@ -105,6 +117,28 @@ function RewriteCenter() {
     setResult(repurposedRewriteResult)
     setSaveStatus('已保存')
     setToast('再利用内容已生成')
+  }
+
+  const handleSaveDraft = () => {
+    setSaveStatus('已保存')
+    setToast('已保存为改写草稿，可在任务中心继续编辑。')
+  }
+
+  const handleFormalSave = () => {
+    setSaveStatus('已保存')
+    setToast('改写结果已正式保存，可在 SEO文章生成记录中查看。')
+  }
+
+  const handleCopyResult = async () => {
+    const copyText = [result.title, result.summary, ...result.body].join('\n\n')
+
+    try {
+      await navigator.clipboard.writeText(copyText)
+    } catch {
+      // Ignore clipboard permission failures in the mock demo.
+    }
+
+    setToast('已复制改写内容。')
   }
 
   const filteredOptimizeArticles = useMemo(() => {
@@ -211,6 +245,18 @@ function RewriteCenter() {
                 value={optimizeForm.originalContent}
                 onChange={(event) => updateOptimizeField('originalContent', event.target.value)}
               />
+            </label>
+            <label className="field field--full">
+              <span>改写需求描述</span>
+              <span className="field__hint">补充本次改写的具体要求，例如希望突出什么、弱化什么、面向谁、改成什么语气。</span>
+              <textarea
+                rows={4}
+                maxLength={200}
+                placeholder="例如：希望文章更偏官网转化，突出敏感肌适用人群和温和补水卖点，减少广告感，增加专业可信表达。"
+                value={optimizeForm.requestDescription}
+                onChange={(event) => handleOptimizeRequestChange(event.target.value)}
+              />
+              <span className="field__counter">{optimizeForm.requestDescription.length}/200</span>
             </label>
             <div className="field field--full">
               <span>优化目标</span>
@@ -334,6 +380,18 @@ function RewriteCenter() {
                 onChange={(event) => updateRepurposeField('originalContent', event.target.value)}
               />
             </label>
+            <label className="field field--full">
+              <span>再利用需求描述</span>
+              <span className="field__hint">补充希望改写成什么渠道风格、重点保留什么信息、希望读者采取什么行动。</span>
+              <textarea
+                rows={4}
+                maxLength={200}
+                placeholder="例如：希望改写成适合小红书发布的种草笔记，语气更亲和，突出秋冬补水场景和使用体验。"
+                value={repurposeForm.requestDescription}
+                onChange={(event) => handleRepurposeRequestChange(event.target.value)}
+              />
+              <span className="field__counter">{repurposeForm.requestDescription.length}/200</span>
+            </label>
             <label className="field">
               <span>目标渠道</span>
               <div className="chip-group">
@@ -406,14 +464,14 @@ function RewriteCenter() {
         description="展示改写后的标题、优化说明、正文和渠道适配建议。"
         aside={
           <div className="inline-actions">
-            <button type="button" className="button button--secondary button--small">
-              保存版本
+            <button type="button" className="button button--secondary button--small" onClick={handleSaveDraft}>
+              保存草稿
             </button>
-            <button type="button" className="button button--secondary button--small">
+            <button type="button" className="button button--primary button--small" onClick={handleFormalSave}>
+              正式保存
+            </button>
+            <button type="button" className="button button--secondary button--small" onClick={handleCopyResult}>
               复制内容
-            </button>
-            <button type="button" className="button button--secondary button--small">
-              导出
             </button>
           </div>
         }
