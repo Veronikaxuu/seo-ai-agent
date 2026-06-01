@@ -24,9 +24,15 @@ function DataSourceTable({ rows }: DataSourceTableProps) {
           <StatusBadge label={row.status} tone={row.statusTone} />
           <span>{row.updatedAt}</span>
           <div className="data-source-table__actions">
-            <button type="button">查看摘要</button>
-            <button type="button">重新解析</button>
-            <button type="button">删除</button>
+            <button type="button" className="button button--table">
+              查看摘要
+            </button>
+            <button type="button" className="button button--table">
+              重新解析
+            </button>
+            <button type="button" className="button button--table button--danger">
+              删除
+            </button>
           </div>
         </div>
       ))}

@@ -139,14 +139,19 @@ function ContentGenerationRecords() {
                   </div>
                   <span>{record.savedAt}</span>
                   <div className="task-center-table__actions">
-                    <button type="button" onClick={() => setDetailRecord(record)}>
+                    <button type="button" className="button button--table" onClick={() => setDetailRecord(record)}>
                       查看
                     </button>
-                    <button type="button" onClick={() => showToast('已模拟导出内容。')}>
+                    <button
+                      type="button"
+                      className="button button--table"
+                      onClick={() => showToast('已模拟导出内容。')}
+                    >
                       导出
                     </button>
                     <button
                       type="button"
+                      className="button button--table"
                       onClick={() => {
                         setPublishRecord(record)
                         setPublishFormat('Markdown')
@@ -156,7 +161,7 @@ function ContentGenerationRecords() {
                     >
                       发布准备
                     </button>
-                    <button type="button" onClick={() => setDeleteRecord(record)}>
+                    <button type="button" className="button button--table button--danger" onClick={() => setDeleteRecord(record)}>
                       删除
                     </button>
                   </div>
@@ -327,7 +332,7 @@ function ContentGenerationRecords() {
               <button type="button" className="button button--secondary" onClick={() => setDeleteRecord(null)}>
                 取消
               </button>
-              <button type="button" className="button button--primary" onClick={confirmDelete}>
+              <button type="button" className="button button--danger" onClick={confirmDelete}>
                 确认删除
               </button>
             </div>

@@ -39,7 +39,7 @@ function App() {
 
   if (currentRoute === 'dashboard') {
     return (
-      <DashboardLayout currentRoute={currentRoute} navigationItems={navigationItems}>
+      <DashboardLayout currentRoute={currentRoute} navigationItems={navigationItems} showTopbar={false}>
         <Dashboard />
       </DashboardLayout>
     )

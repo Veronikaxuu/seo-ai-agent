@@ -51,9 +51,9 @@ function WorkspaceLayout({
       ) : null}
 
       {pageHeader ? (
-        <section className="page-title-banner page-title-banner--workspace">
+        <section className="page-title-banner workspace-title-banner page-title-banner--workspace">
           <div className="page-title-banner__toolbar">
-            <a className="workspace-header__back" href={backHref}>
+            <a className="button button--secondary button--small workspace-header__back" href={backHref}>
               Back
             </a>
             <div className="workspace-header__status">

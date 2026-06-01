@@ -128,7 +128,7 @@ function Sidebar({ currentRoute, items }: SidebarProps) {
               {activeAccount ? (
                 <button
                   type="button"
-                  className="button button--secondary button--small"
+                  className="button button--text button--small"
                   onClick={() => setIsLogoutModalOpen(true)}
                 >
                   退出登录
@@ -254,7 +254,7 @@ function Sidebar({ currentRoute, items }: SidebarProps) {
               <button type="button" className="button button--secondary" onClick={() => setIsLogoutModalOpen(false)}>
                 取消
               </button>
-              <button type="button" className="button button--primary" onClick={handleConfirmLogout}>
+              <button type="button" className="button button--danger" onClick={handleConfirmLogout}>
                 确认退出
               </button>
             </div>

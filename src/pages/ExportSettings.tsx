@@ -329,13 +329,13 @@ function ExportSettings() {
                 <span>{record.publishPath}</span>
                 <span>{record.queuedAt}</span>
                 <div className="task-center-table__actions">
-                  <button type="button" onClick={() => handleCopyContent(record)}>
+                  <button type="button" className="button button--table" onClick={() => handleCopyContent(record)}>
                     复制内容
                   </button>
-                  <button type="button" onClick={() => handleMockPublish(record)}>
+                  <button type="button" className="button button--table" onClick={() => handleMockPublish(record)}>
                     模拟发布
                   </button>
-                  <button type="button" onClick={() => handleRemovePending(record)}>
+                  <button type="button" className="button button--table button--danger" onClick={() => handleRemovePending(record)}>
                     移除
                   </button>
                 </div>

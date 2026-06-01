@@ -114,13 +114,17 @@ function TaskCenter() {
                 <span>{task.articleType ?? '—'}</span>
                 <span>{task.savedAt}</span>
                 <div className="task-center-table__actions">
-                  <button type="button" onClick={() => showToast('查看任务详情')}>
+                  <button type="button" className="button button--table" onClick={() => showToast('查看任务详情')}>
                     查看
                   </button>
-                  <button type="button" onClick={() => showToast('进入编辑流程')}>
+                  <button type="button" className="button button--table" onClick={() => showToast('进入编辑流程')}>
                     继续编辑
                   </button>
-                  <button type="button" onClick={() => showToast('已删除该任务')}>
+                  <button
+                    type="button"
+                    className="button button--table button--danger"
+                    onClick={() => showToast('已删除该任务')}
+                  >
                     删除
                   </button>
                 </div>

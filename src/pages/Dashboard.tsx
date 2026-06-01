@@ -6,19 +6,19 @@ import { dashboardStats, flowSteps, quickActions, recentTasks } from '../data/mo
 function Dashboard() {
   return (
     <div className="dashboard-page">
-      <section className="dashboard-page__hero">
-        <div className="hero-banner">
-          <span className="hero-banner__tag">AI SEO Workflow</span>
-          <h3>面向企业内容运营人员的一站式内容生产工作流</h3>
+      <section className="page-title-banner page-title-banner--home">
+        <div className="page-title-banner__content">
+          <span className="page-title-banner__tag">AI SEO WORKFLOW</span>
+          <h1>面向企业内容运营人员的一站式内容生产工作流</h1>
           <p>把数据源沉淀、SEO 策略、AI 文章生成、智能改写和导出发布串成一个顺滑的内容运营闭环。</p>
-          <div className="hero-banner__actions">
-            <a className="button button--primary" href="#article-generator">
-              AI文章生成
-            </a>
-            <a className="button button--secondary" href="#data-sources">
-              添加数据源
-            </a>
-          </div>
+        </div>
+        <div className="page-title-banner__actions">
+          <a className="button button--primary" href="#article-generator">
+            AI文章生成
+          </a>
+          <a className="button button--secondary" href="#data-sources">
+            添加数据源
+          </a>
         </div>
       </section>
 
@@ -79,8 +79,13 @@ function Dashboard() {
                 <StatusBadge label={task.status} tone={task.statusTone} />
                 <span>{task.updatedAt}</span>
                 <div className="task-table__actions">
-                  <a href="#article-generator">查看</a>
-                  <a href={task.status === '已完成' ? '#rewrite-center' : '#article-generator'}>
+                  <a className="button button--table" href="#article-generator">
+                    查看
+                  </a>
+                  <a
+                    className="button button--table"
+                    href={task.status === '已完成' ? '#rewrite-center' : '#article-generator'}
+                  >
                     {task.status === '已完成' ? '改写' : '继续'}
                   </a>
                 </div>

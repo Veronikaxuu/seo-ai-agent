@@ -227,7 +227,7 @@ function RewriteCenter() {
                 </div>
                 <button
                   type="button"
-                  className="selected-article-card__remove"
+                  className="button button--text selected-article-card__remove"
                   onClick={() => {
                     setSelectedOptimizeArticle(null)
                     updateOptimizeField('articleSearch', '')
@@ -361,7 +361,7 @@ function RewriteCenter() {
                 </div>
                 <button
                   type="button"
-                  className="selected-article-card__remove"
+                  className="button button--text selected-article-card__remove"
                   onClick={() => {
                     setSelectedRepurposeArticle(null)
                     updateRepurposeField('articleSearch', '')
