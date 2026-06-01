@@ -110,8 +110,8 @@ function TaskCenter() {
             {filteredTasks.map((task) => (
               <div key={task.id} className="task-center-table__row">
                 <strong>{task.name}</strong>
-                <StatusBadge label={task.taskType} tone={task.taskType === '文章草稿' ? 'purple' : 'pink'} />
-                <span>{task.articleType ?? '—'}</span>
+                <StatusBadge label={task.taskType} tone={task.taskType === '文章草稿' ? 'purple' : 'yellow'} />
+                {task.articleType ? <span className="table-tag table-tag--purple">{task.articleType}</span> : <span>—</span>}
                 <span>{task.savedAt}</span>
                 <div className="task-center-table__actions">
                   <button type="button" className="button button--table" onClick={() => showToast('查看任务详情')}>

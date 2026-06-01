@@ -75,7 +75,7 @@ function Dashboard() {
             {recentTasks.map((task) => (
               <div key={task.id} className="task-table__row">
                 <strong>{task.name}</strong>
-                <span>{task.articleType}</span>
+                <span className="table-tag table-tag--purple">{task.articleType}</span>
                 <StatusBadge label={task.status} tone={task.statusTone} />
                 <span>{task.updatedAt}</span>
                 <div className="task-table__actions">

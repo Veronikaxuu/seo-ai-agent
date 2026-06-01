@@ -19,8 +19,14 @@ function DataSourceTable({ rows }: DataSourceTableProps) {
       {rows.map((row) => (
         <div key={row.id} className="data-source-table__row">
           <strong>{row.name}</strong>
-          <span>{row.type}</span>
-          <span>{row.keywords}</span>
+          <span className="table-tag table-tag--gray">{row.type}</span>
+          <div className="data-source-table__keywords">
+            {row.keywords.split('、').map((keyword) => (
+              <span key={keyword} className="keyword-tag">
+                {keyword}
+              </span>
+            ))}
+          </div>
           <StatusBadge label={row.status} tone={row.statusTone} />
           <span>{row.updatedAt}</span>
           <div className="data-source-table__actions">

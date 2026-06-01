@@ -301,7 +301,7 @@ function ExportSettings() {
       <SectionCard
         title="待发布内容列表"
         description="展示从内容生成记录中点击“发布准备”并加入待发布列表的内容。V1 使用 mock 数据模拟。"
-        aside={<StatusBadge label={`${pendingItems.length} 条待处理`} tone="purple" />}
+        aside={<StatusBadge label={`${pendingItems.length} 条待处理`} tone="yellow" />}
       >
         <div className="export-settings-note export-settings-note--pink">
           <strong>职责边界</strong>
@@ -324,7 +324,7 @@ function ExportSettings() {
             {pendingItems.map((record) => (
               <div key={record.id} className="publish-queue-table__row">
                 <strong>{record.title}</strong>
-                <span>{record.articleType}</span>
+                <span className="table-tag table-tag--purple">{record.articleType}</span>
                 <span>{record.publishFormat}</span>
                 <span>{record.publishPath}</span>
                 <span>{record.queuedAt}</span>

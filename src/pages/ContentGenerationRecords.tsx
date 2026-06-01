@@ -129,7 +129,7 @@ function ContentGenerationRecords() {
               {filteredRecords.map((record) => (
                 <div key={record.id} className="content-records-table__row">
                   <strong>{record.title}</strong>
-                  <span>{record.articleType}</span>
+                  <span className="table-tag table-tag--purple">{record.articleType}</span>
                   <div className="content-records-keywords">
                     {record.keywords.slice(0, 2).map((item) => (
                       <span key={item} className="keyword-tag">
