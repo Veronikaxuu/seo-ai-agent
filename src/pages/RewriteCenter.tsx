@@ -511,6 +511,7 @@ function RewriteCenter() {
       subtitle="工作台模式：左侧配置优化目标与再利用参数，右侧实时展示 mock 改写结果。"
       statusLabel={saveStatus}
       pageHeader={{
+        className: 'workspace-title-banner--rewrite-center',
         eyebrow: 'REWRITE CENTER',
         title: '智能改写中心',
         description: '对正式保存的 SEO 文章进行质量优化或多渠道再利用，也支持手动粘贴内容进行改写。',

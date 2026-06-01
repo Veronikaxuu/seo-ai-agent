@@ -668,6 +668,7 @@ function ArticleGenerator() {
         subtitle="工作台模式：左侧配置文章参数与知识来源，右侧实时查看 mock 生成结果。"
         statusLabel={saveStatus}
         pageHeader={{
+          className: 'workspace-title-banner--article-generator',
           eyebrow: 'ARTICLE GENERATOR',
           title: 'AI文章生成',
           description: '选择知识来源、填写内容 Brief 和 SEO 策略，生成适合官网发布的 SEO 文章。',

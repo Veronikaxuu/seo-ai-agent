@@ -12,6 +12,7 @@ type WorkspaceLayoutProps = {
     eyebrow: string
     title: string
     description: string
+    className?: string
   }
 }
 
@@ -51,7 +52,9 @@ function WorkspaceLayout({
       ) : null}
 
       {pageHeader ? (
-        <section className="page-title-banner workspace-title-banner page-title-banner--workspace">
+        <section
+          className={`page-title-banner workspace-title-banner page-title-banner--workspace ${pageHeader.className ?? ''}`.trim()}
+        >
           <div className="page-title-banner__toolbar">
             <a className="button button--secondary button--small workspace-header__back" href={backHref}>
               Back

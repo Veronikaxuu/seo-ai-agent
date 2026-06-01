@@ -514,20 +514,29 @@
 .page-title-banner--workspace {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  min-height: 168px;
+  gap: 12px;
+  min-height: 148px;
   padding: 24px 26px;
+}
+
+.workspace-title-banner--article-generator {
+  height: 140px;
+}
+
+.workspace-title-banner--rewrite-center {
+  height: 140px;
 }
 
 .page-title-banner__toolbar {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 16px;
+  gap: 12px;
 }
 
 .page-title-banner__content--workspace {
-  padding-top: 4px;
+  padding-top: 0;
+  max-width: 760px;
 }
 
 .stat-grid,
@@ -1258,6 +1267,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  flex: 0 0 auto;
   padding: 10px 14px;
   border-radius: 999px;
   background: rgba(90, 185, 129, 0.12);
@@ -2253,6 +2263,7 @@
   .page-title-banner__toolbar {
     flex-direction: column;
     align-items: flex-start;
+    gap: 10px;
   }
 
   .page-title-banner__content--workspace {
@@ -2321,4 +2332,66 @@
     flex-direction: column;
     align-items: flex-start;
   }
+}
+
+/* ===== 手动修正：AI文章生成 / 智能改写中心标题区工具栏 ===== */
+
+/* 标题卡片作为定位父级 */
+.workspace-layout .page-title-banner {
+  position: relative;
+  min-height: 132px;
+  padding: 24px 26px;
+}
+
+/* Back + 已保存 / 编辑中 整体移动到标题卡片右上角 */
+.workspace-layout .page-title-banner__toolbar {
+  position: absolute !important;
+  top: 24px;
+  right: 26px;
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  gap: 12px;
+  width: auto !important;
+  height: auto !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  z-index: 20;
+}
+
+/* Back 按钮不要占满一整行 */
+.workspace-layout .page-title-banner__toolbar .button,
+.workspace-layout .page-title-banner__toolbar a.button,
+.workspace-layout .page-title-banner__toolbar button {
+  width: auto !important;
+  min-width: 88px;
+  height: 40px;
+  padding: 0 18px;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto !important;
+}
+
+/* 已保存 / 编辑中 状态标签不要占满一整行 */
+.workspace-layout .page-title-banner__toolbar .workspace-header__status,
+.workspace-layout .page-title-banner__toolbar .status-badge,
+.workspace-layout .page-title-banner__toolbar .save-status,
+.workspace-layout .page-title-banner__toolbar .page-status {
+  width: auto !important;
+  height: 40px;
+  padding: 0 18px;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto !important;
+  white-space: nowrap;
+}
+
+/* 标题文字区域上移，避免被工具栏挤下去 */
+.workspace-layout .page-title-banner__content {
+  margin-top: 0 !important;
+  padding-top: 0 !important;
+  max-width: 760px;
 }
