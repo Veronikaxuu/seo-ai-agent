@@ -17,9 +17,26 @@
   --success: #49a66e;
   --warning: #c4912d;
   --info: #5d77e5;
+  --radius-page: 24px;
+  --radius-module: 20px;
+  --radius-interactive: 18px;
+  --radius-soft: 16px;
+  --space-page: 24px;
+  --space-module: 20px;
+  --space-form: 16px;
+  --space-list: 12px;
+  --padding-page-card: 24px;
+  --padding-module-card: 20px;
+  --padding-interactive-card: 14px;
   --shadow-soft:
     0 20px 45px rgba(16, 24, 40, 0.06),
     0 6px 16px rgba(16, 24, 40, 0.04);
+  --shadow-module:
+    0 14px 30px rgba(16, 24, 40, 0.04),
+    0 4px 12px rgba(16, 24, 40, 0.03);
+  --shadow-card-soft:
+    0 8px 18px rgba(16, 24, 40, 0.03),
+    0 2px 8px rgba(16, 24, 40, 0.02);
 
   font-family:
     Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
