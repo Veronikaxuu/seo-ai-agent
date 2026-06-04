@@ -1,8 +1,18 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import SectionCard from '../components/SectionCard'
-import { articleTypeOptions, contentRecords, contentRecordTimeRangeOptions, type ContentRecord } from '../data/mockData'
+import { articleTypeOptions, contentRecordTimeRangeOptions } from '../data/mockData'
+import {
+  deleteGeneratedArticle,
+  getGeneratedArticles,
+  type GeneratedArticleListItem,
+} from '../lib/articleGeneration'
 
 type TimeRangeFilter = '全部时间' | '今天' | '近7天' | '近30天'
+
+type ToastState = {
+  type: 'success' | 'error'
+  message: string
+}
 
 const MOCK_NOW = new Date('2026-05-29T23:59:59')
 
@@ -11,22 +21,48 @@ function parseSavedAt(value: string) {
 }
 
 function ContentGenerationRecords() {
-  const [records, setRecords] = useState<ContentRecord[]>(contentRecords)
+  const [records, setRecords] = useState<GeneratedArticleListItem[]>([])
   const [keyword, setKeyword] = useState('')
   const [articleType, setArticleType] = useState('全部文章类型')
   const [timeRange, setTimeRange] = useState<TimeRangeFilter>('全部时间')
-  const [toast, setToast] = useState('')
-  const [detailRecord, setDetailRecord] = useState<ContentRecord | null>(null)
-  const [publishRecord, setPublishRecord] = useState<ContentRecord | null>(null)
+  const [toast, setToast] = useState<ToastState | null>(null)
+  const [isLoading, setIsLoading] = useState(true)
+  const [detailRecord, setDetailRecord] = useState<GeneratedArticleListItem | null>(null)
+  const [publishRecord, setPublishRecord] = useState<GeneratedArticleListItem | null>(null)
   const [publishFormat, setPublishFormat] = useState('Markdown')
   const [publishPath, setPublishPath] = useState('/blog/seo-articles')
   const [publishMethod, setPublishMethod] = useState('复制发布内容')
-  const [deleteRecord, setDeleteRecord] = useState<ContentRecord | null>(null)
+  const [deleteRecord, setDeleteRecord] = useState<GeneratedArticleListItem | null>(null)
+
+  const loadGeneratedArticles = async () => {
+    setIsLoading(true)
+
+    try {
+      const rows = await getGeneratedArticles()
+      setRecords(rows)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '未知错误'
+      showErrorToast(`读取内容记录失败：${message}`)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    void loadGeneratedArticles()
+  }, [])
 
   const showToast = (message: string) => {
-    setToast(message)
+    setToast({ type: 'success', message })
     window.setTimeout(() => {
-      setToast('')
+      setToast(null)
+    }, 2200)
+  }
+
+  const showErrorToast = (message: string) => {
+    setToast({ type: 'error', message })
+    window.setTimeout(() => {
+      setToast(null)
     }, 2200)
   }
 
@@ -58,11 +94,18 @@ function ContentGenerationRecords() {
     setTimeRange('全部时间')
   }
 
-  const confirmDelete = () => {
+  const confirmDelete = async () => {
     if (!deleteRecord) return
-    setRecords((current) => current.filter((item) => item.id !== deleteRecord.id))
-    setDeleteRecord(null)
-    showToast('已删除内容记录')
+
+    try {
+      await deleteGeneratedArticle(deleteRecord.id)
+      setDeleteRecord(null)
+      await loadGeneratedArticles()
+      showToast('已删除内容记录')
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '未知错误'
+      showErrorToast(`删除内容记录失败：${message}`)
+    }
   }
 
   return (
@@ -74,7 +117,11 @@ function ContentGenerationRecords() {
             <h1>内容生成记录</h1>
             <p>查看和管理正式保存的 SEO 内容资产，支持搜索、筛选、查看、导出和发布准备。</p>
           </div>
-          {toast ? <div className="toast-message toast-message--success">{toast}</div> : null}
+          {toast ? (
+            <div className={`toast-message ${toast.type === 'error' ? 'toast-message--error' : 'toast-message--success'}`}>
+              {toast.message}
+            </div>
+          ) : null}
         </section>
 
         <SectionCard title="筛选内容" description="按标题、关键词、文章类型和时间范围快速定位正式保存的内容资产。">
@@ -117,7 +164,12 @@ function ContentGenerationRecords() {
         </SectionCard>
 
         <SectionCard title="内容列表" description="这里只展示正式保存的内容资产，不包含草稿、改写草稿或任务模板。">
-          {filteredRecords.length ? (
+          {isLoading ? (
+            <div className="task-center-empty">
+              <strong>正在加载内容记录</strong>
+              <p>正在从 Supabase 读取正式保存文章，请稍候。</p>
+            </div>
+          ) : filteredRecords.length ? (
             <div className="content-records-table">
               <div className="content-records-table__head">
                 <span>文章标题</span>
@@ -170,8 +222,8 @@ function ContentGenerationRecords() {
             </div>
           ) : (
             <div className="task-center-empty">
-              <strong>暂无匹配内容记录</strong>
-              <p>可以尝试清除筛选条件，或调整搜索关键词、文章类型和时间范围组合。</p>
+              <strong>暂无正式保存文章</strong>
+              <p>当前没有匹配的内容生成记录，可以先去 AI文章生成 页面执行正式保存文章。</p>
             </div>
           )}
         </SectionCard>

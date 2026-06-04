@@ -3,19 +3,53 @@ import getSupabaseClient from './supabaseClient'
 type ArticleTaskTemplateRow = {
   id: string
   template_name: string
+  article_type: string | null
+  updated_at: string
   created_at: string
 }
 
 type ArticleDraftRow = {
   id: string
   title: string
+  article_type: string | null
+  title_tag: string | null
+  meta_description: string | null
+  summary: string | null
+  preview_body: string[] | null
+  updated_at: string
   created_at: string
 }
 
 type GeneratedArticleRow = {
   id: string
   title: string
+  article_type: string
+  keywords: string[] | null
+  meta_description: string | null
+  summary: string | null
+  preview_body: string[] | null
+  updated_at: string
   created_at: string
+}
+
+export type TaskCenterListItem = {
+  id: string
+  name: string
+  taskType: '文章草稿' | '模板草稿'
+  articleType: string | null
+  savedAt: string
+  sourceTable: 'article_task_templates' | 'article_drafts'
+}
+
+export type GeneratedArticleListItem = {
+  id: string
+  title: string
+  articleType: string
+  keywords: string[]
+  savedAt: string
+  metaDescription: string
+  summary: string
+  previewBody: string[]
 }
 
 export type ArticleTaskTemplatePayload = {
@@ -78,6 +112,62 @@ function normalizeTextList(values: string[] | undefined): string[] {
   }
 
   return values.map((value) => value.trim()).filter(Boolean)
+}
+
+function formatDateTime(dateString: string): string {
+  const date = new Date(dateString)
+
+  if (Number.isNaN(date.getTime())) {
+    return '--'
+  }
+
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  const hours = String(date.getHours()).padStart(2, '0')
+  const minutes = String(date.getMinutes()).padStart(2, '0')
+
+  return `${year}-${month}-${day} ${hours}:${minutes}`
+}
+
+function getSortTimestamp(dateString: string): number {
+  const timestamp = new Date(dateString.replace(' ', 'T')).getTime()
+  return Number.isNaN(timestamp) ? 0 : timestamp
+}
+
+function mapTemplateRowToTaskItem(row: ArticleTaskTemplateRow): TaskCenterListItem {
+  return {
+    id: row.id,
+    name: row.template_name,
+    taskType: '模板草稿',
+    articleType: row.article_type,
+    savedAt: formatDateTime(row.updated_at || row.created_at),
+    sourceTable: 'article_task_templates',
+  }
+}
+
+function mapDraftRowToTaskItem(row: ArticleDraftRow): TaskCenterListItem {
+  return {
+    id: row.id,
+    name: row.title,
+    taskType: '文章草稿',
+    articleType: row.article_type,
+    savedAt: formatDateTime(row.updated_at || row.created_at),
+    sourceTable: 'article_drafts',
+  }
+}
+
+function mapGeneratedArticleRow(row: GeneratedArticleRow): GeneratedArticleListItem {
+  return {
+    id: row.id,
+    title: row.title,
+    articleType: row.article_type,
+    keywords: row.keywords ?? [],
+    savedAt: formatDateTime(row.updated_at || row.created_at),
+    metaDescription: row.meta_description ?? '',
+    summary: row.summary ?? '',
+    previewBody: row.preview_body ?? [],
+  }
 }
 
 export async function createArticleTaskTemplate(payload: ArticleTaskTemplatePayload): Promise<ArticleTaskTemplateRow> {
@@ -167,4 +257,77 @@ export async function createGeneratedArticle(payload: GeneratedArticlePayload): 
   }
 
   return data as GeneratedArticleRow
+}
+
+export async function getArticleTaskTemplates(): Promise<TaskCenterListItem[]> {
+  const supabase = getSupabaseClient()
+  const { data, error } = await supabase
+    .from('article_task_templates')
+    .select('id, template_name, article_type, updated_at, created_at')
+    .order('created_at', { ascending: false })
+
+  if (error) {
+    throw new Error(error.message)
+  }
+
+  return (data as ArticleTaskTemplateRow[]).map(mapTemplateRowToTaskItem)
+}
+
+export async function getArticleDrafts(): Promise<TaskCenterListItem[]> {
+  const supabase = getSupabaseClient()
+  const { data, error } = await supabase
+    .from('article_drafts')
+    .select('id, title, article_type, title_tag, meta_description, summary, preview_body, updated_at, created_at')
+    .order('created_at', { ascending: false })
+
+  if (error) {
+    throw new Error(error.message)
+  }
+
+  return (data as ArticleDraftRow[]).map(mapDraftRowToTaskItem)
+}
+
+export async function getGeneratedArticles(): Promise<GeneratedArticleListItem[]> {
+  const supabase = getSupabaseClient()
+  const { data, error } = await supabase
+    .from('generated_articles')
+    .select('id, title, article_type, keywords, meta_description, summary, preview_body, updated_at, created_at')
+    .order('created_at', { ascending: false })
+
+  if (error) {
+    throw new Error(error.message)
+  }
+
+  return (data as GeneratedArticleRow[]).map(mapGeneratedArticleRow)
+}
+
+export async function deleteArticleTaskTemplate(id: string): Promise<void> {
+  const supabase = getSupabaseClient()
+  const { error } = await supabase.from('article_task_templates').delete().eq('id', id)
+
+  if (error) {
+    throw new Error(error.message)
+  }
+}
+
+export async function deleteArticleDraft(id: string): Promise<void> {
+  const supabase = getSupabaseClient()
+  const { error } = await supabase.from('article_drafts').delete().eq('id', id)
+
+  if (error) {
+    throw new Error(error.message)
+  }
+}
+
+export async function deleteGeneratedArticle(id: string): Promise<void> {
+  const supabase = getSupabaseClient()
+  const { error } = await supabase.from('generated_articles').delete().eq('id', id)
+
+  if (error) {
+    throw new Error(error.message)
+  }
+}
+
+export function sortTaskCenterItems(items: TaskCenterListItem[]): TaskCenterListItem[] {
+  return [...items].sort((left, right) => getSortTimestamp(right.savedAt) - getSortTimestamp(left.savedAt))
 }
