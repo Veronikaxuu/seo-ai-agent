@@ -1,24 +1,68 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import SectionCard from '../components/SectionCard'
 import StatusBadge from '../components/StatusBadge'
 import {
-  pendingPublishRecords,
   websiteContentFormatOptions,
   websiteDefaultSaveStateOptions,
   websiteExportFormatOptions,
   websitePublishMethodOptions,
   websiteRequestMethodOptions,
-  type PendingPublishRecord,
   type WebsiteContentFormat,
   type WebsiteDefaultSaveState,
   type WebsitePublishMethod,
   type WebsiteRequestMethod,
 } from '../data/mockData'
+import {
+  deletePublishQueueItem,
+  getPublishQueue,
+  updatePublishQueueItem,
+  type PublishQueueItem,
+} from '../lib/publishQueue'
 
 type ConnectionState = '未测试' | '模拟连接成功' | '配置缺失'
+type ToastState = {
+  type: 'success' | 'error'
+  message: string
+}
+
+function buildMarkdownContent(record: PublishQueueItem) {
+  const keywords = record.keywords.length ? record.keywords.join('、') : '暂无'
+  const body = record.previewBody.length ? record.previewBody.join('\n\n') : record.fullText
+
+  return `# ${record.title}
+
+- 文章类型：${record.articleType}
+- 发布路径：${record.publishPath}
+- 导出格式：${record.publishFormat}
+- SEO 关键词：${keywords}
+- Meta Description：${record.metaDescription || '暂无'}
+
+## 摘要
+
+${record.summary || '暂无摘要'}
+
+## 正文
+
+${body || '暂无正文'}
+`
+}
+
+function getQueueStatusTone(status: string) {
+  if (status === 'simulated_published') return 'green'
+  if (status === 'exported') return 'purple'
+  if (status === 'prepared') return 'yellow'
+  return 'gray'
+}
+
+function getQueueStatusLabel(status: string) {
+  if (status === 'simulated_published') return '已模拟发布'
+  if (status === 'exported') return '已导出'
+  if (status === 'prepared') return '已准备'
+  return status
+}
 
 function ExportSettings() {
-  const [toast, setToast] = useState('')
+  const [toast, setToast] = useState<ToastState | null>(null)
   const [defaultPublishMethod, setDefaultPublishMethod] = useState<WebsitePublishMethod>('手动复制发布')
   const [defaultExportFormat, setDefaultExportFormat] = useState<'Markdown' | 'HTML' | '纯文本'>('Markdown')
   const [defaultPublishPath, setDefaultPublishPath] = useState('/blog/seo-articles')
@@ -31,14 +75,35 @@ function ExportSettings() {
   const [contentFormat, setContentFormat] = useState<WebsiteContentFormat>('JSON')
   const [isMockApiEnabled, setIsMockApiEnabled] = useState(true)
   const [connectionState, setConnectionState] = useState<ConnectionState>('未测试')
-  const [pendingItems, setPendingItems] = useState<PendingPublishRecord[]>(pendingPublishRecords)
+  const [pendingItems, setPendingItems] = useState<PublishQueueItem[]>([])
+  const [isLoadingQueue, setIsLoadingQueue] = useState(true)
+  const [viewRecord, setViewRecord] = useState<PublishQueueItem | null>(null)
+  const [actionLoadingId, setActionLoadingId] = useState<string | null>(null)
 
-  const showToast = (message: string) => {
-    setToast(message)
+  const showToast = (message: string, type: ToastState['type'] = 'success') => {
+    setToast({ type, message })
     window.setTimeout(() => {
-      setToast('')
+      setToast(null)
     }, 2200)
   }
+
+  const loadPublishQueue = async () => {
+    setIsLoadingQueue(true)
+
+    try {
+      const rows = await getPublishQueue()
+      setPendingItems(rows)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '未知错误'
+      showToast(`读取待发布列表失败：${message}`, 'error')
+    } finally {
+      setIsLoadingQueue(false)
+    }
+  }
+
+  useEffect(() => {
+    void loadPublishQueue()
+  }, [])
 
   const connectionTone = useMemo(() => {
     if (connectionState === '模拟连接成功') return 'green'
@@ -68,7 +133,7 @@ function ExportSettings() {
   }, [connectionState])
 
   const handleSaveConfig = () => {
-    showToast('配置已保存，当前为 Demo 模式，不会请求真实接口。')
+    showToast('配置已保存，当前为 V1 展示模式，不会保存真实 API Token，也不会请求真实接口。')
   }
 
   const handleTestConnection = () => {
@@ -76,19 +141,62 @@ function ExportSettings() {
     setConnectionState(hasRequiredConfig ? '模拟连接成功' : '配置缺失')
   }
 
-  const handleCopyContent = (record: PendingPublishRecord) => {
-    showToast(`已复制发布内容。`)
-    void record
+  const handleCopyContent = async (record: PublishQueueItem) => {
+    try {
+      await navigator.clipboard.writeText(record.fullText || record.previewBody.join('\n\n'))
+      showToast('已复制待发布内容。')
+    } catch {
+      showToast('复制失败，请检查浏览器剪贴板权限。', 'error')
+    }
   }
 
-  const handleMockPublish = (record: PendingPublishRecord) => {
-    showToast('已完成模拟发布，Demo 模式下不会真正发布到官网。')
-    void record
+  const handleExportMarkdown = (record: PublishQueueItem) => {
+    const markdown = buildMarkdownContent(record)
+    const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+
+    link.href = url
+    link.download = `${record.title.replace(/[\\/:*?"<>|]/g, '-').slice(0, 50) || 'article'}.md`
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    URL.revokeObjectURL(url)
+
+    showToast('已生成 Markdown 文件。')
   }
 
-  const handleRemovePending = (record: PendingPublishRecord) => {
-    setPendingItems((current) => current.filter((item) => item.id !== record.id))
-    showToast('已从待发布列表移除。')
+  const handleUpdateQueueStatus = async (record: PublishQueueItem, queueStatus: 'exported' | 'simulated_published') => {
+    setActionLoadingId(record.id)
+
+    try {
+      await updatePublishQueueItem(record.id, {
+        queueStatus,
+        publishedAt: new Date().toISOString(),
+      })
+      await loadPublishQueue()
+      showToast(queueStatus === 'exported' ? '已标记为已导出。' : '已完成模拟发布，不会调用真实官网 API。')
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '未知错误'
+      showToast(`更新待发布项失败：${message}`, 'error')
+    } finally {
+      setActionLoadingId(null)
+    }
+  }
+
+  const handleRemovePending = async (record: PublishQueueItem) => {
+    setActionLoadingId(record.id)
+
+    try {
+      await deletePublishQueueItem(record.id)
+      await loadPublishQueue()
+      showToast('已从待发布列表移除。')
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '未知错误'
+      showToast(`删除待发布项失败：${message}`, 'error')
+    } finally {
+      setActionLoadingId(null)
+    }
   }
 
   return (
@@ -101,7 +209,11 @@ function ExportSettings() {
             配置内容导出与官网发布参数，管理待发布内容。V1 仅支持模拟连接、复制发布内容和加入待发布列表，不做真实发布。
           </p>
         </div>
-        {toast ? <div className="toast-message toast-message--success">{toast}</div> : null}
+        {toast ? (
+          <div className={`toast-message ${toast.type === 'error' ? 'toast-message--error' : 'toast-message--success'}`}>
+            {toast.message}
+          </div>
+        ) : null}
       </section>
 
       <SectionCard
@@ -258,7 +370,7 @@ function ExportSettings() {
 
         <div className="export-settings-note export-settings-note--pink">
           <strong>Demo 提示</strong>
-          <p>当前配置只用于展示官网内容接收字段与参数结构，不会进行真实鉴权，也不会发送网络请求。</p>
+          <p>当前配置只用于展示官网内容接收字段与参数结构；V1 仅支持导出和发布准备，不会进行真实鉴权，也不会发送网络请求。</p>
         </div>
       </SectionCard>
 
@@ -300,7 +412,7 @@ function ExportSettings() {
 
       <SectionCard
         title="待发布内容列表"
-        description="展示从内容生成记录中点击“发布准备”并加入待发布列表的内容。V1 使用 mock 数据模拟。"
+        description="展示从内容生成记录中点击“发布准备”并加入列表的内容，支持查看、复制、导出、标记状态和删除。"
         aside={<StatusBadge label={`${pendingItems.length} 条待处理`} tone="yellow" />}
       >
         <div className="export-settings-note export-settings-note--pink">
@@ -311,13 +423,19 @@ function ExportSettings() {
           <p>V1 链路为：内容生成记录 → 发布准备 → 加入待发布列表 → 官网对接 / 导出设置 → 复制内容 / 模拟发布 / 移除。</p>
         </div>
 
-        {pendingItems.length ? (
+        {isLoadingQueue ? (
+          <div className="task-center-empty">
+            <strong>正在加载待发布列表</strong>
+            <p>正在从 Supabase 读取 `publish_queue`，请稍候。</p>
+          </div>
+        ) : pendingItems.length ? (
           <div className="publish-queue-table">
             <div className="publish-queue-table__head">
               <span>内容标题</span>
               <span>文章类型</span>
-              <span>发布格式</span>
               <span>发布路径</span>
+              <span>导出格式</span>
+              <span>状态</span>
               <span>加入时间</span>
               <span>操作</span>
             </div>
@@ -325,18 +443,40 @@ function ExportSettings() {
               <div key={record.id} className="publish-queue-table__row">
                 <strong>{record.title}</strong>
                 <span className="table-tag table-tag--purple">{record.articleType}</span>
-                <span>{record.publishFormat}</span>
                 <span>{record.publishPath}</span>
+                <span>{record.publishFormat}</span>
+                <StatusBadge label={getQueueStatusLabel(record.queueStatus)} tone={getQueueStatusTone(record.queueStatus)} />
                 <span>{record.queuedAt}</span>
                 <div className="task-center-table__actions">
-                  <button type="button" className="button button--table" onClick={() => handleCopyContent(record)}>
+                  <button type="button" className="button button--table" onClick={() => setViewRecord(record)}>
+                    查看
+                  </button>
+                  <button type="button" className="button button--table" onClick={() => void handleCopyContent(record)}>
                     复制内容
                   </button>
-                  <button type="button" className="button button--table" onClick={() => handleMockPublish(record)}>
-                    模拟发布
+                  <button type="button" className="button button--table" onClick={() => handleExportMarkdown(record)}>
+                    导出 Markdown
                   </button>
-                  <button type="button" className="button button--table button--danger" onClick={() => handleRemovePending(record)}>
-                    移除
+                  <button
+                    type="button"
+                    className="button button--table"
+                    onClick={() =>
+                      void handleUpdateQueueStatus(
+                        record,
+                        defaultPublishMethod === '模拟官网 API 对接' ? 'simulated_published' : 'exported',
+                      )
+                    }
+                    disabled={actionLoadingId === record.id}
+                  >
+                    {defaultPublishMethod === '模拟官网 API 对接' ? '模拟发布' : '标记已导出'}
+                  </button>
+                  <button
+                    type="button"
+                    className="button button--table button--danger"
+                    onClick={() => void handleRemovePending(record)}
+                    disabled={actionLoadingId === record.id}
+                  >
+                    删除
                   </button>
                 </div>
               </div>
@@ -349,6 +489,72 @@ function ExportSettings() {
           </div>
         )}
       </SectionCard>
+
+      {viewRecord ? (
+        <div className="modal-backdrop" role="presentation" onClick={() => setViewRecord(null)}>
+          <div
+            className="modal-card modal-card--wide"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="publish-queue-detail-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="modal-card__header">
+              <div>
+                <h2 id="publish-queue-detail-title">待发布内容详情</h2>
+                <p>查看当前待发布项的标题、SEO 信息、发布路径和正文预览。</p>
+              </div>
+            </div>
+            <div className="record-detail">
+              <div className="record-detail__item">
+                <span>内容标题</span>
+                <strong>{viewRecord.title}</strong>
+              </div>
+              <div className="record-detail__item">
+                <span>文章类型</span>
+                <strong>{viewRecord.articleType}</strong>
+              </div>
+              <div className="record-detail__item">
+                <span>发布路径</span>
+                <strong>{viewRecord.publishPath}</strong>
+              </div>
+              <div className="record-detail__item">
+                <span>导出格式</span>
+                <strong>{viewRecord.publishFormat}</strong>
+              </div>
+              <div className="record-detail__item">
+                <span>SEO关键词</span>
+                <div className="content-records-keywords">
+                  {viewRecord.keywords.map((item) => (
+                    <span key={item} className="keyword-tag">
+                      {item}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <div className="record-detail__item">
+                <span>Meta Description</span>
+                <strong>{viewRecord.metaDescription || '暂无'}</strong>
+              </div>
+              <div className="record-detail__item">
+                <span>正文预览</span>
+                <div className="record-detail__body">
+                  {viewRecord.previewBody.length ? (
+                    viewRecord.previewBody.map((paragraph) => <p key={paragraph}>{paragraph}</p>)
+                  ) : (
+                    <p>{viewRecord.fullText || '暂无正文'}</p>
+                  )}
+                </div>
+              </div>
+            </div>
+            <div className="modal-card__actions">
+              <button type="button" className="button button--secondary" onClick={() => setViewRecord(null)}>
+                关闭
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   )
 }

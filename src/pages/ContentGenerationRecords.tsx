@@ -6,6 +6,7 @@ import {
   getGeneratedArticles,
   type GeneratedArticleListItem,
 } from '../lib/articleGeneration'
+import { createPublishQueueItem } from '../lib/publishQueue'
 
 type TimeRangeFilter = '全部时间' | '今天' | '近7天' | '近30天'
 
@@ -20,6 +21,17 @@ function parseSavedAt(value: string) {
   return new Date(value.replace(' ', 'T'))
 }
 
+function buildPublishPath(title: string) {
+  const slug = title
+    .trim()
+    .toLowerCase()
+    .replace(/[^\w\u4e00-\u9fa5\s-]/g, '')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+
+  return `/blog/${slug || 'article'}`
+}
+
 function ContentGenerationRecords() {
   const [records, setRecords] = useState<GeneratedArticleListItem[]>([])
   const [keyword, setKeyword] = useState('')
@@ -30,8 +42,8 @@ function ContentGenerationRecords() {
   const [detailRecord, setDetailRecord] = useState<GeneratedArticleListItem | null>(null)
   const [publishRecord, setPublishRecord] = useState<GeneratedArticleListItem | null>(null)
   const [publishFormat, setPublishFormat] = useState('Markdown')
-  const [publishPath, setPublishPath] = useState('/blog/seo-articles')
-  const [publishMethod, setPublishMethod] = useState('复制发布内容')
+  const [publishPath, setPublishPath] = useState('/blog/article')
+  const [isSubmittingPublishQueue, setIsSubmittingPublishQueue] = useState(false)
   const [deleteRecord, setDeleteRecord] = useState<GeneratedArticleListItem | null>(null)
 
   const loadGeneratedArticles = async () => {
@@ -105,6 +117,48 @@ function ContentGenerationRecords() {
     } catch (error) {
       const message = error instanceof Error ? error.message : '未知错误'
       showErrorToast(`删除内容记录失败：${message}`)
+    }
+  }
+
+  const handleAddToPublishQueue = async () => {
+    if (!publishRecord) {
+      return
+    }
+
+    setIsSubmittingPublishQueue(true)
+
+    try {
+      await createPublishQueueItem({
+        generatedArticleId: publishRecord.id,
+        title: publishRecord.title,
+        articleType: publishRecord.articleType,
+        publishFormat,
+        publishPath,
+        publishMethod: '加入发布准备',
+        queueStatus: 'prepared',
+        exportConfigSnapshot: {
+          sourcePage: 'content-records',
+          exportFormat: publishFormat,
+          publishPath,
+        },
+        publishPayload: {
+          titleTag: publishRecord.titleTag,
+          metaDescription: publishRecord.metaDescription,
+          summary: publishRecord.summary,
+          keywords: publishRecord.keywords,
+          previewBody: publishRecord.previewBody,
+          fullText: publishRecord.fullText,
+        },
+        note: 'V1 仅加入发布准备列表，不做真实官网发布。',
+      })
+
+      setPublishRecord(null)
+      showToast('已加入发布准备列表，可在官网对接 / 导出设置中继续处理。')
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '未知错误'
+      showErrorToast(`加入发布准备失败：${message}`)
+    } finally {
+      setIsSubmittingPublishQueue(false)
     }
   }
 
@@ -207,8 +261,7 @@ function ContentGenerationRecords() {
                       onClick={() => {
                         setPublishRecord(record)
                         setPublishFormat('Markdown')
-                        setPublishPath('/blog/seo-articles')
-                        setPublishMethod('复制发布内容')
+                        setPublishPath(buildPublishPath(record.title))
                       }}
                     >
                       发布准备
@@ -305,13 +358,21 @@ function ContentGenerationRecords() {
             <div className="modal-card__header">
               <div>
                 <h2 id="publish-prep-title">发布准备</h2>
-                <p>设置发布格式和输出方式，为后续官网发布或导出做准备。</p>
+                <p>V1 不会真实发布到官网，只会将当前文章加入发布准备列表。</p>
               </div>
             </div>
             <div className="form-grid">
               <label className="field field--full">
                 <span>文章标题</span>
                 <input value={publishRecord.title} readOnly />
+              </label>
+              <label className="field">
+                <span>文章类型</span>
+                <input value={publishRecord.articleType} readOnly />
+              </label>
+              <label className="field">
+                <span>主要 SEO 关键词</span>
+                <input value={publishRecord.keywords.slice(0, 2).join('、') || '暂无关键词'} readOnly />
               </label>
               <label className="field">
                 <span>发布格式</span>
@@ -321,45 +382,27 @@ function ContentGenerationRecords() {
                   <option value="纯文本">纯文本</option>
                 </select>
               </label>
-              <label className="field">
-                <span>发布方式</span>
-                <select value={publishMethod} onChange={(event) => setPublishMethod(event.target.value)}>
-                  <option value="复制发布内容">复制发布内容</option>
-                  <option value="加入待发布列表">加入待发布列表</option>
-                </select>
-              </label>
               <label className="field field--full">
-                <span>发布路径</span>
+                <span>推荐发布路径</span>
                 <input value={publishPath} onChange={(event) => setPublishPath(event.target.value)} />
               </label>
+              <div className="export-settings-note export-settings-note--warning field--full">
+                <strong>V1 说明</strong>
+                <p>当前仅加入发布准备列表，不会调用真实官网 API，也不会自动发布到外部 CMS。</p>
+              </div>
             </div>
-            <div className="modal-card__actions modal-card__actions--split">
+            <div className="modal-card__actions">
               <button type="button" className="button button--secondary" onClick={() => setPublishRecord(null)}>
                 取消
               </button>
               <button
                 type="button"
-                className="button button--secondary"
-                onClick={() => {
-                  setPublishRecord(null)
-                  showToast('已复制发布内容。')
-                }}
-              >
-                复制发布内容
-              </button>
-              <button
-                type="button"
                 className="button button--primary"
-                onClick={() => {
-                  setPublishRecord(null)
-                  showToast('已加入待发布列表，可在官网对接 / 导出设置中继续处理。')
-                }}
+                onClick={() => void handleAddToPublishQueue()}
+                disabled={isSubmittingPublishQueue}
               >
-                加入待发布列表
+                {isSubmittingPublishQueue ? '加入中...' : '加入发布准备'}
               </button>
-              <a className="button button--secondary" href="#export-settings" onClick={() => setPublishRecord(null)}>
-                去官网对接设置
-              </a>
             </div>
           </div>
         </div>
