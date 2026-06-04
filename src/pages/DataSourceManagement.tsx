@@ -1,18 +1,21 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import DataSourceTable from '../components/DataSourceTable'
 import MockResultPanel from '../components/MockResultPanel'
 import SectionCard from '../components/SectionCard'
 import {
   articleMaterialTypeOptions,
-  configuredDataSources,
+  articleKnowledgeCategoryMap,
   contentExtractionOptions,
+  fileKnowledgeCategoryMap,
   fileTypeOptions,
   getArticleParsedResult,
   getFileParsedResult,
   getWebsiteParsedResult,
   uploadedFileNames,
+  websiteKnowledgeCategoryMap,
   websiteSourceTypeOptions,
 } from '../data/mockData'
+import { createDataSource, deleteDataSource, getDataSources, type DataSourceListItem } from '../lib/dataSources'
 
 type WebsiteForm = {
   name: string
@@ -56,6 +59,76 @@ const initialArticleForm: ArticleForm = {
   materialType: '行业资讯',
 }
 
+type ToastState = {
+  type: 'success' | 'error'
+  message: string
+}
+
+function readParsedValue(
+  items: ReturnType<typeof getWebsiteParsedResult>,
+  label: string,
+): string | string[] | undefined {
+  return items.find((item) => item.label === label)?.value
+}
+
+function toStringArray(value: string | string[] | undefined): string[] {
+  if (!value) {
+    return []
+  }
+
+  return Array.isArray(value) ? value : [value]
+}
+
+function toText(value: string | string[] | undefined): string {
+  if (!value) {
+    return ''
+  }
+
+  return Array.isArray(value) ? value.join('、') : value
+}
+
+function splitKeywordText(value: string): string[] {
+  return value
+    .split(/[，,、]/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+
+function buildParsedResult(items: ReturnType<typeof getWebsiteParsedResult>): Record<string, string | string[]> {
+  return items.reduce<Record<string, string | string[]>>((result, item) => {
+    result[item.label] = item.value
+    return result
+  }, {})
+}
+
+function buildMockContent(items: ReturnType<typeof getWebsiteParsedResult>): string {
+  return items
+    .map((item) => `${item.label}：${Array.isArray(item.value) ? item.value.join('、') : item.value}`)
+    .join('\n')
+}
+
+function getFileMimeType(fileName: string): string {
+  const extension = fileName.split('.').pop()?.toLowerCase()
+
+  if (extension === 'pdf') {
+    return 'application/pdf'
+  }
+
+  if (extension === 'docx') {
+    return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  }
+
+  if (extension === 'md') {
+    return 'text/markdown'
+  }
+
+  if (extension === 'txt') {
+    return 'text/plain'
+  }
+
+  return 'application/octet-stream'
+}
+
 function DataSourceManagement() {
   const [websiteForm, setWebsiteForm] = useState<WebsiteForm>(initialWebsiteForm)
   const [fileForm, setFileForm] = useState<FileForm>(initialFileForm)
@@ -63,15 +136,219 @@ function DataSourceManagement() {
   const [websiteParsed, setWebsiteParsed] = useState(false)
   const [fileParsed, setFileParsed] = useState(false)
   const [articleParsed, setArticleParsed] = useState(false)
-  const [toast, setToast] = useState('')
+  const [toast, setToast] = useState<ToastState | null>(null)
+  const [dataSources, setDataSources] = useState<DataSourceListItem[]>([])
+  const [isLoadingSources, setIsLoadingSources] = useState(true)
+  const [actionLoadingKey, setActionLoadingKey] = useState<string | null>(null)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
+  const toastTimerRef = useRef<number | null>(null)
 
   const uploadedFilesText = useMemo(() => `${uploadedFileNames.length} 个 mock 文件待处理`, [])
 
-  const saveToast = (message: string) => {
-    setToast(message)
-    window.setTimeout(() => {
-      setToast('')
-    }, 2200)
+  const showToast = (message: string, type: ToastState['type'] = 'success') => {
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current)
+    }
+
+    setToast({ type, message })
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null)
+      toastTimerRef.current = null
+    }, 2400)
+  }
+
+  const loadDataSources = async () => {
+    setIsLoadingSources(true)
+
+    try {
+      const rows = await getDataSources()
+      setDataSources(rows)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '未知错误'
+      showToast(`读取数据源列表失败：${message}`, 'error')
+    } finally {
+      setIsLoadingSources(false)
+    }
+  }
+
+  useEffect(() => {
+    void loadDataSources()
+
+    return () => {
+      if (toastTimerRef.current) {
+        window.clearTimeout(toastTimerRef.current)
+      }
+    }
+  }, [])
+
+  const handleWebsiteSubmit = async (mode: 'test' | 'save') => {
+    if (!websiteForm.name.trim() || !websiteForm.url.trim()) {
+      showToast('请先填写数据源名称和网页 URL。', 'error')
+      return
+    }
+
+    if (websiteForm.extractionMode === '手动粘贴正文' && !websiteForm.manualContent.trim()) {
+      showToast('当前为手动粘贴正文模式，请先输入正文内容。', 'error')
+      return
+    }
+
+    setWebsiteParsed(true)
+    setActionLoadingKey(`website-${mode}`)
+
+    try {
+      const parsedItems = getWebsiteParsedResult(websiteForm.sourceType)
+      const summary = toText(readParsedValue(parsedItems, '正文摘要'))
+      const rawContent =
+        websiteForm.extractionMode === '手动粘贴正文' && websiteForm.manualContent.trim()
+          ? websiteForm.manualContent.trim()
+          : buildMockContent(parsedItems)
+      const keywords = [
+        ...toStringArray(readParsedValue(parsedItems, '行业关键词')),
+        ...toStringArray(readParsedValue(parsedItems, '长尾关键词建议')),
+      ]
+
+      await createDataSource({
+        name: websiteForm.name.trim(),
+        sourceType: 'website',
+        sourceCategory: websiteKnowledgeCategoryMap[websiteForm.sourceType] ?? '品牌与企业资料',
+        sourceSubtype: websiteForm.sourceType,
+        extractionMode: websiteForm.extractionMode,
+        sourceUrl: websiteForm.url.trim(),
+        rawContent,
+        keywords,
+        parsedSummary: summary,
+        parsedResult: buildParsedResult(parsedItems),
+        extraMetadata: {
+          module: 'website',
+          action: mode,
+          manualContent: websiteForm.manualContent.trim(),
+          formSnapshot: websiteForm,
+        },
+      })
+
+      await loadDataSources()
+      showToast(mode === 'test' ? '已模拟抓取并保存到 Supabase。' : '已保存到企业内容知识库。')
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '未知错误'
+      showToast(`官网数据源保存失败：${message}`, 'error')
+    } finally {
+      setActionLoadingKey(null)
+    }
+  }
+
+  const handleFileSubmit = async (mode: 'parse' | 'save') => {
+    setFileParsed(true)
+    setActionLoadingKey(`file-${mode}`)
+
+    try {
+      const parsedItems = getFileParsedResult(fileForm.fileType)
+      const summary = toText(readParsedValue(parsedItems, '文档摘要'))
+      const rawContent = buildMockContent(parsedItems)
+      const keywords = toStringArray(readParsedValue(parsedItems, '行业关键词'))
+
+      await Promise.all(
+        uploadedFileNames.map((fileName) =>
+          createDataSource({
+            name: fileName,
+            sourceType: 'file',
+            sourceCategory: fileKnowledgeCategoryMap[fileForm.fileType] ?? '产品与服务资料',
+            sourceSubtype: fileForm.fileType,
+            fileName,
+            mimeType: getFileMimeType(fileName),
+            rawContent,
+            keywords,
+            parsedSummary: summary,
+            parsedResult: buildParsedResult(parsedItems),
+            extraMetadata: {
+              module: 'file',
+              action: mode,
+              fileType: fileForm.fileType,
+              formSnapshot: fileForm,
+            },
+          }),
+        ),
+      )
+
+      await loadDataSources()
+      showToast(
+        mode === 'parse'
+          ? `已解析并保存 ${uploadedFileNames.length} 个 mock 文件。`
+          : `已保存 ${uploadedFileNames.length} 个 mock 文件到知识库。`,
+      )
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '未知错误'
+      showToast(`文件数据源保存失败：${message}`, 'error')
+    } finally {
+      setActionLoadingKey(null)
+    }
+  }
+
+  const handleArticleSave = async () => {
+    if (!articleForm.articleTitle.trim()) {
+      showToast('请先填写文章标题。', 'error')
+      return
+    }
+
+    setActionLoadingKey('article-save')
+
+    try {
+      const parsedItems = getArticleParsedResult(articleForm.materialType)
+      const summary = toText(readParsedValue(parsedItems, '文章摘要'))
+      const articleKeywords = splitKeywordText(articleForm.keywords)
+      const rawContent = articleForm.articleContent.trim() || buildMockContent(parsedItems)
+
+      await createDataSource({
+        name: articleForm.articleTitle.trim(),
+        sourceType: 'article',
+        sourceCategory: articleKnowledgeCategoryMap[articleForm.materialType] ?? '行业与趋势资料',
+        sourceSubtype: articleForm.materialType,
+        sourceUrl: articleForm.articleUrl.trim() || null,
+        articleTitle: articleForm.articleTitle.trim(),
+        rawContent,
+        keywords: articleKeywords,
+        parsedSummary: summary,
+        parsedResult: buildParsedResult(parsedItems),
+        extraMetadata: {
+          module: 'article',
+          action: 'save',
+          sourceName: articleForm.sourceName.trim(),
+          formSnapshot: articleForm,
+        },
+      })
+
+      await loadDataSources()
+      showToast('已保存为行业参考资料。')
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '未知错误'
+      showToast(`文章数据源保存失败：${message}`, 'error')
+    } finally {
+      setActionLoadingKey(null)
+    }
+  }
+
+  const handleDeleteDataSource = async (id: string) => {
+    const confirmed = window.confirm('确认删除这个数据源吗？')
+
+    if (!confirmed) {
+      return
+    }
+
+    setDeletingId(id)
+
+    try {
+      await deleteDataSource(id)
+      await loadDataSources()
+      showToast('数据源已删除。')
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '未知错误'
+      showToast(`删除数据源失败：${message}`, 'error')
+    } finally {
+      setDeletingId(null)
+    }
+  }
+
+  const handleViewSummary = (row: DataSourceListItem) => {
+    window.alert(row.summary || '当前数据源暂无摘要。')
   }
 
   return (
@@ -82,7 +359,11 @@ function DataSourceManagement() {
           <h1>数据源管理</h1>
           <p>通过官网网页、公司资料和行业文章沉淀企业内容知识库，为 AI SEO 文章生成提供知识来源。</p>
         </div>
-        {toast ? <div className="toast-message toast-message--success">{toast}</div> : null}
+        {toast ? (
+          <div className={`toast-message ${toast.type === 'error' ? 'toast-message--error' : 'toast-message--success'}`}>
+            {toast.message}
+          </div>
+        ) : null}
       </section>
 
       <SectionCard
@@ -152,15 +433,21 @@ function DataSourceManagement() {
             </div>
 
             <div className="module-actions">
-              <button type="button" className="button button--secondary" onClick={() => setWebsiteParsed(true)}>
-                测试抓取内容
+              <button
+                type="button"
+                className="button button--secondary"
+                onClick={() => void handleWebsiteSubmit('test')}
+                disabled={actionLoadingKey === 'website-test' || actionLoadingKey === 'website-save'}
+              >
+                {actionLoadingKey === 'website-test' ? '保存中...' : '测试抓取内容'}
               </button>
               <button
                 type="button"
                 className="button button--primary"
-                onClick={() => saveToast('已保存到企业内容知识库')}
+                onClick={() => void handleWebsiteSubmit('save')}
+                disabled={actionLoadingKey === 'website-test' || actionLoadingKey === 'website-save'}
               >
-                保存为数据源
+                {actionLoadingKey === 'website-save' ? '保存中...' : '保存为数据源'}
               </button>
             </div>
           </div>
@@ -230,15 +517,21 @@ function DataSourceManagement() {
             </div>
 
             <div className="module-actions">
-              <button type="button" className="button button--secondary" onClick={() => setFileParsed(true)}>
-                解析文件
+              <button
+                type="button"
+                className="button button--secondary"
+                onClick={() => void handleFileSubmit('parse')}
+                disabled={actionLoadingKey === 'file-parse' || actionLoadingKey === 'file-save'}
+              >
+                {actionLoadingKey === 'file-parse' ? '保存中...' : '解析文件'}
               </button>
               <button
                 type="button"
                 className="button button--primary"
-                onClick={() => saveToast('文件已保存到企业内容知识库')}
+                onClick={() => void handleFileSubmit('save')}
+                disabled={actionLoadingKey === 'file-parse' || actionLoadingKey === 'file-save'}
               >
-                保存到知识库
+                {actionLoadingKey === 'file-save' ? '保存中...' : '保存到知识库'}
               </button>
             </div>
           </div>
@@ -340,9 +633,10 @@ function DataSourceManagement() {
               <button
                 type="button"
                 className="button button--primary"
-                onClick={() => saveToast('已保存为行业参考资料')}
+                onClick={() => void handleArticleSave()}
+                disabled={actionLoadingKey === 'article-save'}
               >
-                保存为行业参考资料
+                {actionLoadingKey === 'article-save' ? '保存中...' : '保存为行业参考资料'}
               </button>
             </div>
           </div>
@@ -371,7 +665,13 @@ function DataSourceManagement() {
       </SectionCard>
 
       <SectionCard title="已配置数据源列表" description="统一查看当前已入库的官网、文件和文章类数据源。">
-        <DataSourceTable rows={configuredDataSources} />
+        <DataSourceTable
+          rows={dataSources}
+          isLoading={isLoadingSources}
+          deletingId={deletingId}
+          onDelete={(id) => void handleDeleteDataSource(id)}
+          onViewSummary={handleViewSummary}
+        />
       </SectionCard>
     </div>
   )

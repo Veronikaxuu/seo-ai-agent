@@ -1669,6 +1669,12 @@
   border-color: rgba(90, 185, 129, 0.22);
 }
 
+.toast-message--error {
+  background: rgba(255, 183, 197, 0.18);
+  color: var(--pink-strong);
+  border-color: rgba(255, 183, 197, 0.22);
+}
+
 .score-pill {
   min-width: 74px;
   min-height: 42px;
