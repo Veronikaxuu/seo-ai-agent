@@ -7,6 +7,16 @@ import {
   type GeneratedArticleListItem,
 } from '../lib/articleGeneration'
 import { createPublishQueueItem } from '../lib/publishQueue'
+import {
+  buildRecommendedPublishPath,
+  exportFormatOptions,
+  getExportFormatLabel,
+  getPublishMethodLabel,
+  getPublishSettings,
+  publishMethodOptions,
+  type ExportFormat,
+  type PublishMethod,
+} from '../lib/publishSettings'
 
 type TimeRangeFilter = '全部时间' | '今天' | '近7天' | '近30天'
 
@@ -21,17 +31,6 @@ function parseSavedAt(value: string) {
   return new Date(value.replace(' ', 'T'))
 }
 
-function buildPublishPath(title: string) {
-  const slug = title
-    .trim()
-    .toLowerCase()
-    .replace(/[^\w\u4e00-\u9fa5\s-]/g, '')
-    .replace(/\s+/g, '-')
-    .replace(/-+/g, '-')
-
-  return `/blog/${slug || 'article'}`
-}
-
 function ContentGenerationRecords() {
   const [records, setRecords] = useState<GeneratedArticleListItem[]>([])
   const [keyword, setKeyword] = useState('')
@@ -41,7 +40,8 @@ function ContentGenerationRecords() {
   const [isLoading, setIsLoading] = useState(true)
   const [detailRecord, setDetailRecord] = useState<GeneratedArticleListItem | null>(null)
   const [publishRecord, setPublishRecord] = useState<GeneratedArticleListItem | null>(null)
-  const [publishFormat, setPublishFormat] = useState('Markdown')
+  const [publishMethod, setPublishMethod] = useState<PublishMethod>('manual_copy')
+  const [publishFormat, setPublishFormat] = useState<ExportFormat>('markdown')
   const [publishPath, setPublishPath] = useState('/blog/article')
   const [isSubmittingPublishQueue, setIsSubmittingPublishQueue] = useState(false)
   const [deleteRecord, setDeleteRecord] = useState<GeneratedArticleListItem | null>(null)
@@ -134,11 +134,12 @@ function ContentGenerationRecords() {
         articleType: publishRecord.articleType,
         publishFormat,
         publishPath,
-        publishMethod: '加入发布准备',
+        publishMethod,
         queueStatus: 'prepared',
         exportConfigSnapshot: {
           sourcePage: 'content-records',
-          exportFormat: publishFormat,
+          exportFormat: publishMethod === 'export_file' ? publishFormat : null,
+          publishMethod,
           publishPath,
         },
         publishPayload: {
@@ -259,9 +260,11 @@ function ContentGenerationRecords() {
                       type="button"
                       className="button button--table"
                       onClick={() => {
+                        const publishSettings = getPublishSettings()
                         setPublishRecord(record)
-                        setPublishFormat('Markdown')
-                        setPublishPath(buildPublishPath(record.title))
+                        setPublishMethod(publishSettings.defaultPublishMethod)
+                        setPublishFormat(publishSettings.defaultExportFormat)
+                        setPublishPath(buildRecommendedPublishPath(publishSettings.defaultPublishPath, record.title))
                       }}
                     >
                       发布准备
@@ -375,20 +378,49 @@ function ContentGenerationRecords() {
                 <input value={publishRecord.keywords.slice(0, 2).join('、') || '暂无关键词'} readOnly />
               </label>
               <label className="field">
-                <span>发布格式</span>
-                <select value={publishFormat} onChange={(event) => setPublishFormat(event.target.value)}>
-                  <option value="Markdown">Markdown</option>
-                  <option value="HTML">HTML</option>
-                  <option value="纯文本">纯文本</option>
+                <span>发布方式</span>
+                <select value={publishMethod} onChange={(event) => setPublishMethod(event.target.value as PublishMethod)}>
+                  {publishMethodOptions.map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                <span>导出格式</span>
+                <span className="field__hint">仅当发布方式为“导出文件”时生效。</span>
+                <select
+                  value={publishFormat}
+                  onChange={(event) => setPublishFormat(event.target.value as ExportFormat)}
+                  disabled={publishMethod !== 'export_file'}
+                >
+                  {exportFormatOptions.map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {item.label}
+                    </option>
+                  ))}
                 </select>
               </label>
               <label className="field field--full">
-                <span>推荐发布路径</span>
+                <span>发布路径</span>
                 <input value={publishPath} onChange={(event) => setPublishPath(event.target.value)} />
               </label>
               <div className="export-settings-note export-settings-note--warning field--full">
                 <strong>V1 说明</strong>
-                <p>当前仅加入发布准备列表，不会调用真实官网 API，也不会自动发布到外部 CMS。</p>
+                <p>
+                  当前仅加入发布准备列表，不会调用真实官网 API，也不会自动发布到外部 CMS。默认值来自官网对接 / 导出设置的全局发布设置。
+                </p>
+              </div>
+              <div className="record-detail field--full">
+                <div className="record-detail__item">
+                  <span>当前发布方式</span>
+                  <strong>{getPublishMethodLabel(publishMethod)}</strong>
+                </div>
+                <div className="record-detail__item">
+                  <span>当前导出格式</span>
+                  <strong>{publishMethod === 'export_file' ? getExportFormatLabel(publishFormat) : '不适用'}</strong>
+                </div>
               </div>
             </div>
             <div className="modal-card__actions">

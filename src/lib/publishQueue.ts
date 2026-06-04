@@ -1,13 +1,21 @@
 import getSupabaseClient from './supabaseClient'
+import {
+  getExportFormatLabel,
+  getPublishMethodLabel,
+  normalizeExportFormat,
+  normalizePublishMethod,
+  type ExportFormat,
+  type PublishMethod,
+} from './publishSettings'
 
 type PublishQueueRow = {
   id: string
   generated_article_id: string | null
   title: string
   article_type: string
-  publish_format: string
+  publish_format: string | null
   publish_path: string
-  publish_method: string
+  publish_method: string | null
   queue_status: string
   queued_at: string
   published_at: string | null
@@ -22,9 +30,9 @@ export type PublishQueuePayload = {
   generatedArticleId?: string | null
   title: string
   articleType: string
-  publishFormat: string
+  publishFormat?: ExportFormat | null
   publishPath: string
-  publishMethod?: string
+  publishMethod?: PublishMethod | null
   queueStatus?: string
   exportConfigSnapshot?: Record<string, unknown>
   publishPayload?: Record<string, unknown>
@@ -32,9 +40,9 @@ export type PublishQueuePayload = {
 }
 
 export type UpdatePublishQueuePayload = {
-  publishFormat?: string
+  publishFormat?: ExportFormat | null
   publishPath?: string
-  publishMethod?: string
+  publishMethod?: PublishMethod | null
   queueStatus?: string
   publishedAt?: string | null
   exportConfigSnapshot?: Record<string, unknown>
@@ -47,9 +55,11 @@ export type PublishQueueItem = {
   generatedArticleId: string | null
   title: string
   articleType: string
-  publishFormat: string
+  publishFormat: ExportFormat
+  publishFormatLabel: string
   publishPath: string
-  publishMethod: string
+  publishMethod: PublishMethod
+  publishMethodLabel: string
   queueStatus: string
   queuedAt: string
   publishedAt: string | null
@@ -94,6 +104,8 @@ function getPayloadValue<T>(payload: Record<string, unknown> | null | undefined,
 
 function mapPublishQueueRow(row: PublishQueueRow): PublishQueueItem {
   const publishPayload = row.publish_payload ?? {}
+  const publishFormat = normalizeExportFormat(row.publish_format)
+  const publishMethod = normalizePublishMethod(row.publish_method, Boolean(row.publish_format))
   const previewBody = normalizeTextList(getPayloadValue<string[]>(publishPayload, 'previewBody', []))
   const fallbackFullText =
     previewBody.length > 0
@@ -105,9 +117,11 @@ function mapPublishQueueRow(row: PublishQueueRow): PublishQueueItem {
     generatedArticleId: row.generated_article_id,
     title: row.title,
     articleType: row.article_type,
-    publishFormat: row.publish_format,
+    publishFormat,
+    publishFormatLabel: getExportFormatLabel(publishFormat),
     publishPath: row.publish_path,
-    publishMethod: row.publish_method,
+    publishMethod,
+    publishMethodLabel: getPublishMethodLabel(publishMethod),
     queueStatus: row.queue_status,
     queuedAt: formatDateTime(row.queued_at || row.created_at),
     publishedAt: row.published_at,
@@ -142,9 +156,9 @@ export async function createPublishQueueItem(payload: PublishQueuePayload): Prom
     generated_article_id: payload.generatedArticleId ?? null,
     title: payload.title,
     article_type: payload.articleType,
-    publish_format: payload.publishFormat,
+    publish_format: normalizeExportFormat(payload.publishFormat),
     publish_path: payload.publishPath,
-    publish_method: payload.publishMethod ?? '复制发布内容',
+    publish_method: normalizePublishMethod(payload.publishMethod, Boolean(payload.publishFormat)),
     queue_status: payload.queueStatus ?? 'prepared',
     export_config_snapshot: payload.exportConfigSnapshot ?? {},
     publish_payload: payload.publishPayload ?? {},
@@ -172,9 +186,9 @@ export async function deletePublishQueueItem(id: string): Promise<void> {
 export async function updatePublishQueueItem(id: string, payload: UpdatePublishQueuePayload): Promise<PublishQueueItem> {
   const supabase = getSupabaseClient()
   const updatePayload = {
-    publish_format: payload.publishFormat,
+    publish_format: payload.publishFormat ? normalizeExportFormat(payload.publishFormat) : undefined,
     publish_path: payload.publishPath,
-    publish_method: payload.publishMethod,
+    publish_method: payload.publishMethod ? normalizePublishMethod(payload.publishMethod, Boolean(payload.publishFormat)) : undefined,
     queue_status: payload.queueStatus,
     published_at: payload.publishedAt,
     export_config_snapshot: payload.exportConfigSnapshot,

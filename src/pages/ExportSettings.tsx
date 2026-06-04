@@ -4,12 +4,9 @@ import StatusBadge from '../components/StatusBadge'
 import {
   websiteContentFormatOptions,
   websiteDefaultSaveStateOptions,
-  websiteExportFormatOptions,
-  websitePublishMethodOptions,
   websiteRequestMethodOptions,
   type WebsiteContentFormat,
   type WebsiteDefaultSaveState,
-  type WebsitePublishMethod,
   type WebsiteRequestMethod,
 } from '../data/mockData'
 import {
@@ -18,6 +15,16 @@ import {
   updatePublishQueueItem,
   type PublishQueueItem,
 } from '../lib/publishQueue'
+import {
+  exportFormatOptions,
+  getExportFormatLabel,
+  getPublishMethodLabel,
+  getPublishSettings,
+  publishMethodOptions,
+  savePublishSettings,
+  type ExportFormat,
+  type PublishMethod,
+} from '../lib/publishSettings'
 
 type ConnectionState = '未测试' | '模拟连接成功' | '配置缺失'
 type ToastState = {
@@ -32,8 +39,9 @@ function buildMarkdownContent(record: PublishQueueItem) {
   return `# ${record.title}
 
 - 文章类型：${record.articleType}
+- 发布方式：${record.publishMethodLabel}
 - 发布路径：${record.publishPath}
-- 导出格式：${record.publishFormat}
+- 导出格式：${record.publishMethod === 'export_file' ? record.publishFormatLabel : '不适用'}
 - SEO 关键词：${keywords}
 - Meta Description：${record.metaDescription || '暂无'}
 
@@ -62,10 +70,11 @@ function getQueueStatusLabel(status: string) {
 }
 
 function ExportSettings() {
+  const initialPublishSettings = getPublishSettings()
   const [toast, setToast] = useState<ToastState | null>(null)
-  const [defaultPublishMethod, setDefaultPublishMethod] = useState<WebsitePublishMethod>('手动复制发布')
-  const [defaultExportFormat, setDefaultExportFormat] = useState<'Markdown' | 'HTML' | '纯文本'>('Markdown')
-  const [defaultPublishPath, setDefaultPublishPath] = useState('/blog/seo-articles')
+  const [defaultPublishMethod, setDefaultPublishMethod] = useState<PublishMethod>(initialPublishSettings.defaultPublishMethod)
+  const [defaultExportFormat, setDefaultExportFormat] = useState<ExportFormat>(initialPublishSettings.defaultExportFormat)
+  const [defaultPublishPath, setDefaultPublishPath] = useState(initialPublishSettings.defaultPublishPath)
   const [defaultSaveState, setDefaultSaveState] = useState<WebsiteDefaultSaveState>('加入待发布列表')
 
   const [apiUrl, setApiUrl] = useState('https://api.example.com/articles')
@@ -104,6 +113,14 @@ function ExportSettings() {
   useEffect(() => {
     void loadPublishQueue()
   }, [])
+
+  useEffect(() => {
+    savePublishSettings({
+      defaultPublishMethod,
+      defaultExportFormat,
+      defaultPublishPath,
+    })
+  }, [defaultExportFormat, defaultPublishMethod, defaultPublishPath])
 
   const connectionTone = useMemo(() => {
     if (connectionState === '模拟连接成功') return 'green'
@@ -199,6 +216,8 @@ function ExportSettings() {
     }
   }
 
+  const isExportFileMode = defaultPublishMethod === 'export_file'
+
   return (
     <div className="export-settings-page">
       <section className="page-title-banner">
@@ -218,11 +237,11 @@ function ExportSettings() {
 
       <SectionCard
         title="发布方式设置"
-        description="选择内容从系统进入官网或外部渠道的方式。V1 默认以手动复制和导出为主。"
+        description="配置发布准备的全局默认值；单篇文章的发布路径、发布方式和导出格式会在内容生成记录的发布准备弹窗中再次确认。"
         aside={<StatusBadge label="V1 Demo" tone="yellow" />}
       >
         <div className="publish-method-grid">
-          {websitePublishMethodOptions.map((item) => {
+          {publishMethodOptions.map((item) => {
             const isActive = defaultPublishMethod === item.value
 
             return (
@@ -235,15 +254,10 @@ function ExportSettings() {
                   name="defaultPublishMethod"
                   value={item.value}
                   checked={isActive}
-                  onChange={() => setDefaultPublishMethod(item.value as WebsitePublishMethod)}
+                  onChange={() => setDefaultPublishMethod(item.value)}
                 />
                 <strong>{item.label}</strong>
-                <span>
-                  {item.value === '手动复制发布' && '适合运营人员手动粘贴到官网后台，作为 V1 主流程。'}
-                  {item.value === '导出 Markdown' && '用于给外部 CMS 或编辑器继续处理，不生成真实文件。'}
-                  {item.value === '导出 HTML' && '用于模拟官网富文本接入思路，保留结构化内容格式。'}
-                  {item.value === '模拟官网 API 对接' && '仅展示对接方式与字段配置，不请求真实官网接口。'}
-                </span>
+                <span>{item.description}</span>
               </label>
             )
           })}
@@ -252,11 +266,13 @@ function ExportSettings() {
         <div className="form-grid export-settings-grid">
           <label className="field">
             <span>默认导出格式</span>
+            <span className="field__hint">仅在发布方式为“导出文件”时生效。</span>
             <select
               value={defaultExportFormat}
-              onChange={(event) => setDefaultExportFormat(event.target.value as 'Markdown' | 'HTML' | '纯文本')}
+              onChange={(event) => setDefaultExportFormat(event.target.value as ExportFormat)}
+              disabled={!isExportFileMode}
             >
-              {websiteExportFormatOptions.map((item) => (
+              {exportFormatOptions.map((item) => (
                 <option key={item.value} value={item.value}>
                   {item.label}
                 </option>
@@ -278,6 +294,9 @@ function ExportSettings() {
           </label>
           <label className="field field--full">
             <span>默认发布路径</span>
+            <span className="field__hint">
+              用于生成单篇文章的推荐发布地址，例如 `/blog/seo-articles`。它不是官网 API 地址。
+            </span>
             <input value={defaultPublishPath} onChange={(event) => setDefaultPublishPath(event.target.value)} />
           </label>
         </div>
@@ -285,7 +304,7 @@ function ExportSettings() {
         <div className="export-settings-note export-settings-note--warning">
           <strong>版本说明</strong>
           <p>
-            V1 先支持复制发布内容、导出格式配置和模拟官网 API 对接；真实 CMS 发布、权限鉴权和自动发布将在后续版本中接入。
+            本页配置的是发布准备的全局默认值；单篇文章的发布路径、发布方式和导出格式会在「内容生成记录 → 发布准备」时确认，并保存到待发布内容列表。
           </p>
         </div>
       </SectionCard>
@@ -390,11 +409,11 @@ function ExportSettings() {
           </div>
           <div className="connection-overview__item">
             <span>当前默认格式</span>
-            <strong>{defaultExportFormat}</strong>
+            <strong>{isExportFileMode ? getExportFormatLabel(defaultExportFormat) : '不适用'}</strong>
           </div>
           <div className="connection-overview__item">
             <span>当前发布方式</span>
-            <strong>{defaultPublishMethod}</strong>
+            <strong>{getPublishMethodLabel(defaultPublishMethod)}</strong>
           </div>
         </div>
 
@@ -434,6 +453,7 @@ function ExportSettings() {
               <span>内容标题</span>
               <span>文章类型</span>
               <span>发布路径</span>
+              <span>发布方式</span>
               <span>导出格式</span>
               <span>状态</span>
               <span>加入时间</span>
@@ -444,7 +464,8 @@ function ExportSettings() {
                 <strong>{record.title}</strong>
                 <span className="table-tag table-tag--purple">{record.articleType}</span>
                 <span>{record.publishPath}</span>
-                <span>{record.publishFormat}</span>
+                <span>{record.publishMethodLabel}</span>
+                <span>{record.publishMethod === 'export_file' ? record.publishFormatLabel : '—'}</span>
                 <StatusBadge label={getQueueStatusLabel(record.queueStatus)} tone={getQueueStatusTone(record.queueStatus)} />
                 <span>{record.queuedAt}</span>
                 <div className="task-center-table__actions">
@@ -455,20 +476,17 @@ function ExportSettings() {
                     复制内容
                   </button>
                   <button type="button" className="button button--table" onClick={() => handleExportMarkdown(record)}>
-                    导出 Markdown
+                    导出内容
                   </button>
                   <button
                     type="button"
                     className="button button--table"
                     onClick={() =>
-                      void handleUpdateQueueStatus(
-                        record,
-                        defaultPublishMethod === '模拟官网 API 对接' ? 'simulated_published' : 'exported',
-                      )
+                      void handleUpdateQueueStatus(record, record.publishMethod === 'mock_api' ? 'simulated_published' : 'exported')
                     }
                     disabled={actionLoadingId === record.id}
                   >
-                    {defaultPublishMethod === '模拟官网 API 对接' ? '模拟发布' : '标记已导出'}
+                    {record.publishMethod === 'mock_api' ? '模拟发布' : '标记已导出'}
                   </button>
                   <button
                     type="button"
@@ -519,8 +537,12 @@ function ExportSettings() {
                 <strong>{viewRecord.publishPath}</strong>
               </div>
               <div className="record-detail__item">
+                <span>发布方式</span>
+                <strong>{viewRecord.publishMethodLabel}</strong>
+              </div>
+              <div className="record-detail__item">
                 <span>导出格式</span>
-                <strong>{viewRecord.publishFormat}</strong>
+                <strong>{viewRecord.publishMethod === 'export_file' ? viewRecord.publishFormatLabel : '不适用'}</strong>
               </div>
               <div className="record-detail__item">
                 <span>SEO关键词</span>

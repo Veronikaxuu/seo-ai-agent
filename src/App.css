@@ -1091,7 +1091,7 @@
 .publish-queue-table__head,
 .publish-queue-table__row {
   display: grid;
-  grid-template-columns: 2fr 0.9fr 1.2fr 0.9fr 0.9fr 1fr 1.8fr;
+  grid-template-columns: 1.9fr 0.9fr 1.2fr 0.9fr 0.9fr 0.9fr 1fr 1.8fr;
   gap: 12px;
   align-items: center;
 }
