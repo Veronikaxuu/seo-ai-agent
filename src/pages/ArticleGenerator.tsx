@@ -15,6 +15,11 @@ import {
   titleModeOptions,
   type ArticlePreviewData,
 } from '../data/mockData'
+import {
+  createArticleDraft,
+  createArticleTaskTemplate,
+  createGeneratedArticle,
+} from '../lib/articleGeneration'
 
 type GeneratorForm = {
   taskTitle: string
@@ -77,22 +82,58 @@ const initialForm: GeneratorForm = {
   longTailMode: 'auto',
 }
 
+const articlePreviewLead =
+  '本文基于企业官网资料、产品介绍文档与行业内容进行 mock 生成，用于模拟官网 SEO 文章的结构与表达方式。'
+
+type ToastState = {
+  type: 'success' | 'error'
+  message: string
+}
+
+function splitKeywords(value: string): string[] {
+  return value
+    .split(/[，,、]/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+
+function buildPreviewBody(articlePreview: ArticlePreviewData): string[] {
+  return articlePreview.sections.flatMap((section) => section.paragraphs)
+}
+
+function buildFullText(title: string, articlePreview: ArticlePreviewData): string {
+  return [title, articlePreviewLead, ...articlePreview.sections.flatMap((section) => [section.heading, ...section.paragraphs]), 'CTA', articlePreview.cta].join(
+    '\n\n',
+  )
+}
+
 function ArticleGenerator() {
   const [form, setForm] = useState<GeneratorForm>(initialForm)
   const [articlePreview, setArticlePreview] = useState<ArticlePreviewData>(defaultArticlePreview)
   const [saveStatus, setSaveStatus] = useState('已保存')
-  const [toast, setToast] = useState('')
+  const [toast, setToast] = useState<ToastState | null>(null)
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false)
   const [templateName, setTemplateName] = useState('保湿精华液产品介绍模板')
   const [fileSearchQuery, setFileSearchQuery] = useState('')
   const [selectedFiles, setSelectedFiles] = useState<string[]>([])
   const [painPointsExpanded, setPainPointsExpanded] = useState(false)
   const [sellingPointsExpanded, setSellingPointsExpanded] = useState(false)
+  const [actionLoadingKey, setActionLoadingKey] = useState<string | null>(null)
+  const [lastSavedTemplateId, setLastSavedTemplateId] = useState<string | null>(null)
+  const [lastSavedDraftId, setLastSavedDraftId] = useState<string | null>(null)
 
   const linkedSourceCount = form.selectedSources.length
   const generatedTitle = form.titleMode === '手动输入' && form.manualTitle ? form.manualTitle : form.taskTitle
   const titleLength = articlePreview.titleTag.length
   const metaLength = articlePreview.metaDescription.length
+  const primaryKeywords = useMemo(() => splitKeywords(form.primaryKeyword), [form.primaryKeyword])
+  const secondaryKeywords = useMemo(() => splitKeywords(form.secondaryKeywords), [form.secondaryKeywords])
+  const semanticKeywords = useMemo(() => splitKeywords(form.semanticKeywords), [form.semanticKeywords])
+  const longTailKeywords = useMemo(() => splitKeywords(form.longTailKeywords), [form.longTailKeywords])
+  const allKeywords = useMemo(
+    () => [...new Set([...primaryKeywords, ...secondaryKeywords, ...semanticKeywords, ...longTailKeywords])],
+    [longTailKeywords, primaryKeywords, secondaryKeywords, semanticKeywords],
+  )
 
   const selectedSourceSummary = useMemo(
     () => `已关联 ${linkedSourceCount} 类知识来源，已指定 ${selectedFiles.length} 个特定文件`,
@@ -101,13 +142,13 @@ function ArticleGenerator() {
 
   const updateField = <K extends keyof GeneratorForm>(key: K, value: GeneratorForm[K]) => {
     setSaveStatus('编辑中')
-    setToast('')
+    setToast(null)
     setForm((current) => ({ ...current, [key]: value }))
   }
 
   const toggleSource = (value: string) => {
     setSaveStatus('编辑中')
-    setToast('')
+    setToast(null)
     setForm((current) => ({
       ...current,
       selectedSources: current.selectedSources.includes(value)
@@ -118,13 +159,13 @@ function ArticleGenerator() {
 
   const removeSelectedFile = (fileName: string) => {
     setSaveStatus('编辑中')
-    setToast('')
+    setToast(null)
     setSelectedFiles((current) => current.filter((item) => item !== fileName))
   }
 
   const appendRecommendedKeyword = (keyword: string) => {
     setSaveStatus('编辑中')
-    setToast('')
+    setToast(null)
     setForm((current) => {
       const values = current.semanticKeywords
         .split(',')
@@ -143,6 +184,63 @@ function ArticleGenerator() {
     })
   }
 
+  const showToast = (message: string, type: ToastState['type'] = 'success') => {
+    setToast({ type, message })
+  }
+
+  const settingsSnapshot = {
+    taskTitle: form.taskTitle,
+    sourceCategories: form.selectedSources,
+    selectedFiles,
+    briefConfig: {
+      objectType: form.objectType,
+      objectName: form.objectName,
+      articleTopic: form.articleTopic,
+      audience: form.audience,
+      contentBrief: form.contentBrief,
+      painPoints: form.painPoints,
+      sellingPoints: form.sellingPoints,
+      purpose: form.purpose,
+      channel: form.channel,
+    },
+    articleConfig: {
+      articleType: form.articleType,
+      articleLength: form.articleLength,
+      paragraphCount: form.paragraphCount,
+      titleMode: form.titleMode,
+      manualTitle: form.manualTitle,
+      includeIntro: form.includeIntro,
+      includeToc: form.includeToc,
+      includeConclusion: form.includeConclusion,
+      includeCta: form.includeCta,
+      style: form.style,
+    },
+    seoConfig: {
+      primaryKeywords,
+      secondaryKeywords,
+      semanticKeywords,
+      longTailKeywords,
+      semanticMode: form.semanticMode,
+      longTailMode: form.longTailMode,
+    },
+    fullForm: form,
+  }
+
+  const contentSnapshot = {
+    title: generatedTitle,
+    sourceCategories: form.selectedSources,
+    selectedFiles,
+    articleLead: articlePreviewLead,
+    articlePreview,
+    keywordGroups: {
+      primaryKeywords,
+      secondaryKeywords,
+      semanticKeywords,
+      longTailKeywords,
+    },
+    allKeywords,
+  }
+
   const handleGenerate = () => {
     setArticlePreview({
       ...generatedArticlePreview,
@@ -152,23 +250,107 @@ function ArticleGenerator() {
           : generatedArticlePreview.titleTag,
     })
     setSaveStatus('已保存')
-    setToast('文章已生成')
+    showToast('文章已生成')
   }
 
-  const handleSaveDraft = () => {
-    setSaveStatus('已保存')
-    setToast('已保存为草稿，可在任务中心继续编辑。')
+  const handleSaveDraft = async () => {
+    setActionLoadingKey('draft')
+
+    try {
+      const draft = await createArticleDraft({
+        title: generatedTitle,
+        articleType: form.articleType,
+        taskTemplateId: lastSavedTemplateId,
+        titleTag: articlePreview.titleTag,
+        metaDescription: articlePreview.metaDescription,
+        summary: articlePreview.seoSummary,
+        previewBody: buildPreviewBody(articlePreview),
+        fullText: buildFullText(generatedTitle, articlePreview),
+        seoScore: articlePreview.seoScore,
+        seoState: articlePreview.seoState,
+        seoSummary: articlePreview.seoSummary,
+        settingsSnapshot,
+        contentSnapshot,
+      })
+
+      setLastSavedDraftId(draft.id)
+      setSaveStatus('已保存')
+      showToast('已保存为草稿，可在任务中心继续编辑。')
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '未知错误'
+      showToast(`保存草稿失败：${message}`, 'error')
+    } finally {
+      setActionLoadingKey(null)
+    }
   }
 
-  const handleSaveTemplate = () => {
-    setSaveStatus('已保存')
-    setToast('已保存为任务模板，可在任务中心查看')
-    setIsTemplateModalOpen(false)
+  const handleSaveTemplate = async () => {
+    if (!templateName.trim()) {
+      showToast('请输入任务模板名称。', 'error')
+      return
+    }
+
+    setActionLoadingKey('template')
+
+    try {
+      const template = await createArticleTaskTemplate({
+        templateName: templateName.trim(),
+        articleType: form.articleType,
+        purpose: form.purpose,
+        channel: form.channel,
+        selectedSourceCategories: form.selectedSources,
+        selectedSourceIds: [],
+        formSnapshot: {
+          ...settingsSnapshot,
+          templateName: templateName.trim(),
+        },
+        notes: selectedFiles.length > 0 ? `已指定文件：${selectedFiles.join('、')}` : null,
+      })
+
+      setLastSavedTemplateId(template.id)
+      setSaveStatus('已保存')
+      showToast('已保存为任务模板，可在任务中心查看')
+      setIsTemplateModalOpen(false)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '未知错误'
+      showToast(`保存任务模板失败：${message}`, 'error')
+    } finally {
+      setActionLoadingKey(null)
+    }
   }
 
-  const handleFormalSave = () => {
-    setSaveStatus('已保存')
-    setToast('文章已正式保存，可在 SEO文章生成记录中查看。')
+  const handleFormalSave = async () => {
+    setActionLoadingKey('article')
+
+    try {
+      await createGeneratedArticle({
+        title: generatedTitle,
+        articleType: form.articleType,
+        keywords: allKeywords,
+        titleTag: articlePreview.titleTag,
+        metaDescription: articlePreview.metaDescription,
+        summary: articlePreview.seoSummary,
+        previewBody: buildPreviewBody(articlePreview),
+        bodySections: articlePreview.sections.map((section) => ({
+          heading: section.heading,
+          paragraphs: section.paragraphs,
+        })),
+        fullText: buildFullText(generatedTitle, articlePreview),
+        seoScore: articlePreview.seoScore,
+        seoState: articlePreview.seoState,
+        seoSummary: articlePreview.seoSummary,
+        sourceDraftId: lastSavedDraftId,
+        contentSnapshot,
+      })
+
+      setSaveStatus('已保存')
+      showToast('文章已正式保存，可在内容生成记录中查看。')
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '未知错误'
+      showToast(`正式保存文章失败：${message}`, 'error')
+    } finally {
+      setActionLoadingKey(null)
+    }
   }
 
   const handleCopyFullText = async () => {
@@ -184,7 +366,7 @@ function ArticleGenerator() {
       // Ignore clipboard errors in the mock demo and still show success feedback.
     }
 
-    setToast('已复制全文。')
+    showToast('已复制全文。')
   }
 
   const leftPanel = (
@@ -578,7 +760,11 @@ function ArticleGenerator() {
 
   const rightPanel = (
     <div className="workspace-stack">
-      {toast ? <div className="toast-message toast-message--success">{toast}</div> : null}
+      {toast ? (
+        <div className={`toast-message ${toast.type === 'error' ? 'toast-message--error' : 'toast-message--success'}`}>
+          {toast.message}
+        </div>
+      ) : null}
 
       <SectionCard
         title="SEO 评分"
@@ -621,11 +807,21 @@ function ArticleGenerator() {
         description={`当前任务：${generatedTitle} · 预计字数 ${articlePreview.wordCount}`}
         aside={
           <div className="inline-actions">
-            <button type="button" className="button button--secondary button--small" onClick={handleSaveDraft}>
-              保存为草稿
+            <button
+              type="button"
+              className="button button--secondary button--small"
+              onClick={() => void handleSaveDraft()}
+              disabled={actionLoadingKey === 'draft'}
+            >
+              {actionLoadingKey === 'draft' ? '保存中...' : '保存为草稿'}
             </button>
-            <button type="button" className="button button--primary button--small" onClick={handleFormalSave}>
-              正式保存文章
+            <button
+              type="button"
+              className="button button--primary button--small"
+              onClick={() => void handleFormalSave()}
+              disabled={actionLoadingKey === 'article'}
+            >
+              {actionLoadingKey === 'article' ? '保存中...' : '正式保存文章'}
             </button>
             <a className="button button--secondary button--small" href="#rewrite-center">
               进入智能改写
@@ -636,7 +832,7 @@ function ArticleGenerator() {
         <article className="article-preview">
           <h1>{generatedTitle}</h1>
           <p className="article-preview__lead">
-            本文基于企业官网资料、产品介绍文档与行业内容进行 mock 生成，用于模拟官网 SEO 文章的结构与表达方式。
+            {articlePreviewLead}
           </p>
           {articlePreview.sections.map((section) => (
             <section key={section.heading} className="article-preview__section">
@@ -704,8 +900,13 @@ function ArticleGenerator() {
               <button type="button" className="button button--secondary" onClick={() => setIsTemplateModalOpen(false)}>
                 取消
               </button>
-              <button type="button" className="button button--primary" onClick={handleSaveTemplate}>
-                确认保存
+              <button
+                type="button"
+                className="button button--primary"
+                onClick={() => void handleSaveTemplate()}
+                disabled={actionLoadingKey === 'template'}
+              >
+                {actionLoadingKey === 'template' ? '保存中...' : '确认保存'}
               </button>
             </div>
           </div>
