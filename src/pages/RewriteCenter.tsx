@@ -1,10 +1,9 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import SectionCard from '../components/SectionCard'
 import StatusBadge from '../components/StatusBadge'
 import WorkspaceLayout from '../components/WorkspaceLayout'
 import {
   articleStyleOptions,
-  formalArticleRecords,
   optimizeGoalOptions,
   optimizedRewriteResult,
   repurposeChannelOptions,
@@ -13,9 +12,14 @@ import {
   repurposeToneOptions,
   rewriteStrengthOptions,
   wordAdjustOptions,
-  type FormalArticleRecord,
   type RewriteResult,
 } from '../data/mockData'
+import {
+  createArticleDraft,
+  createGeneratedArticle,
+  getGeneratedArticles,
+  type GeneratedArticleListItem,
+} from '../lib/articleGeneration'
 
 type RewriteTab = 'optimize' | 'repurpose'
 
@@ -64,27 +68,64 @@ const initialRepurposeForm: RepurposeForm = {
   keepKeywords: '玻尿酸保湿精华液, 敏感肌, 补水修护',
 }
 
+type ToastState = {
+  type: 'success' | 'error'
+  message: string
+}
+
+function splitKeywords(value: string): string[] {
+  return value
+    .split(/[，,、]/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+
+function buildRewriteFullText(result: RewriteResult): string {
+  return [result.title, result.summary, ...result.body].join('\n\n')
+}
+
 function RewriteCenter() {
   const [activeTab, setActiveTab] = useState<RewriteTab>('optimize')
   const [optimizeForm, setOptimizeForm] = useState<OptimizeForm>(initialOptimizeForm)
   const [repurposeForm, setRepurposeForm] = useState<RepurposeForm>(initialRepurposeForm)
-  const [selectedOptimizeArticle, setSelectedOptimizeArticle] = useState<FormalArticleRecord | null>(null)
-  const [selectedRepurposeArticle, setSelectedRepurposeArticle] = useState<FormalArticleRecord | null>(null)
+  const [selectedOptimizeArticle, setSelectedOptimizeArticle] = useState<GeneratedArticleListItem | null>(null)
+  const [selectedRepurposeArticle, setSelectedRepurposeArticle] = useState<GeneratedArticleListItem | null>(null)
   const [isOptimizeSearchActive, setIsOptimizeSearchActive] = useState(false)
   const [isRepurposeSearchActive, setIsRepurposeSearchActive] = useState(false)
   const [saveStatus, setSaveStatus] = useState('已保存')
-  const [toast, setToast] = useState('')
+  const [toast, setToast] = useState<ToastState | null>(null)
   const [result, setResult] = useState<RewriteResult>(optimizedRewriteResult)
+  const [articles, setArticles] = useState<GeneratedArticleListItem[]>([])
+  const [isLoadingArticles, setIsLoadingArticles] = useState(true)
+  const [actionLoadingKey, setActionLoadingKey] = useState<string | null>(null)
+
+  const loadGeneratedArticleOptions = async () => {
+    setIsLoadingArticles(true)
+
+    try {
+      const rows = await getGeneratedArticles()
+      setArticles(rows)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '未知错误'
+      setToast({ type: 'error', message: `读取正式文章失败：${message}` })
+    } finally {
+      setIsLoadingArticles(false)
+    }
+  }
+
+  useEffect(() => {
+    void loadGeneratedArticleOptions()
+  }, [])
 
   const updateOptimizeField = <K extends keyof OptimizeForm>(key: K, value: OptimizeForm[K]) => {
     setSaveStatus('编辑中')
-    setToast('')
+    setToast(null)
     setOptimizeForm((current) => ({ ...current, [key]: value }))
   }
 
   const updateRepurposeField = <K extends keyof RepurposeForm>(key: K, value: RepurposeForm[K]) => {
     setSaveStatus('编辑中')
-    setToast('')
+    setToast(null)
     setRepurposeForm((current) => ({ ...current, [key]: value }))
   }
 
@@ -98,7 +139,7 @@ function RewriteCenter() {
 
   const toggleGoal = (goal: string) => {
     setSaveStatus('编辑中')
-    setToast('')
+    setToast(null)
     setOptimizeForm((current) => ({
       ...current,
       goals: current.goals.includes(goal)
@@ -110,27 +151,116 @@ function RewriteCenter() {
   const handleOptimize = () => {
     setResult(optimizedRewriteResult)
     setSaveStatus('已保存')
-    setToast('优化结果已生成')
+    setToast({ type: 'success', message: '优化结果已生成' })
   }
 
   const handleRepurpose = () => {
     setResult(repurposedRewriteResult)
     setSaveStatus('已保存')
-    setToast('再利用内容已生成')
+    setToast({ type: 'success', message: '再利用内容已生成' })
   }
 
-  const handleSaveDraft = () => {
-    setSaveStatus('已保存')
-    setToast('已保存为改写草稿，可在任务中心继续编辑。')
+  const handleSaveDraft = async () => {
+    const sourceArticle = activeTab === 'optimize' ? selectedOptimizeArticle : selectedRepurposeArticle
+    const articleType =
+      activeTab === 'optimize' ? sourceArticle?.articleType ?? '内容优化' : repurposeForm.channel || repurposeForm.output || '内容再利用'
+    const seoKeywords = activeTab === 'optimize' ? splitKeywords(optimizeForm.seoKeywords) : splitKeywords(repurposeForm.keepKeywords)
+
+    setActionLoadingKey('draft')
+
+    try {
+      await createArticleDraft({
+        title: result.title,
+        articleType,
+        draftType: 'rewrite_draft',
+        sourceGeneratedArticleId: sourceArticle?.id ?? null,
+        titleTag: result.title,
+        metaDescription: result.summary,
+        summary: result.summary,
+        previewBody: result.body,
+        fullText: buildRewriteFullText(result),
+        seoSummary: result.summary,
+        settingsSnapshot: {
+          mode: activeTab,
+          optimizeForm,
+          repurposeForm,
+          sourceArticleId: sourceArticle?.id ?? null,
+          sourceArticleTitle: sourceArticle?.title ?? null,
+        },
+        contentSnapshot: {
+          mode: activeTab,
+          sourceArticleId: sourceArticle?.id ?? null,
+          sourceArticleTitle: sourceArticle?.title ?? null,
+          sourceArticleType: sourceArticle?.articleType ?? null,
+          sourceTitleTag: sourceArticle?.titleTag ?? null,
+          sourceKeywords: sourceArticle?.keywords ?? [],
+          rewriteResult: result,
+          primaryKeywords: seoKeywords,
+          secondaryKeywords: activeTab === 'optimize' ? result.keywordTips : result.channelAdvice,
+        },
+      })
+
+      setSaveStatus('已保存')
+      setToast({ type: 'success', message: '已保存为改写草稿，可在任务中心继续编辑。' })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '未知错误'
+      setToast({ type: 'error', message: `保存草稿失败：${message}` })
+    } finally {
+      setActionLoadingKey(null)
+    }
   }
 
-  const handleFormalSave = () => {
-    setSaveStatus('已保存')
-    setToast('改写结果已正式保存，可在 SEO文章生成记录中查看。')
+  const handleFormalSave = async () => {
+    const sourceArticle = activeTab === 'optimize' ? selectedOptimizeArticle : selectedRepurposeArticle
+    const articleType =
+      activeTab === 'optimize' ? sourceArticle?.articleType ?? '内容优化' : repurposeForm.channel || repurposeForm.output || '内容再利用'
+    const keywords = activeTab === 'optimize' ? splitKeywords(optimizeForm.seoKeywords) : splitKeywords(repurposeForm.keepKeywords)
+
+    setActionLoadingKey('article')
+
+    try {
+      await createGeneratedArticle({
+        title: result.title,
+        articleType,
+        sourceModule: 'rewrite-center',
+        keywords,
+        titleTag: result.title,
+        metaDescription: result.summary,
+        summary: result.summary,
+        previewBody: result.body,
+        bodySections: [
+          {
+            heading: activeTab === 'optimize' ? '优化结果' : '再利用内容',
+            paragraphs: result.body,
+          },
+        ],
+        fullText: buildRewriteFullText(result),
+        seoSummary: result.summary,
+        sourceArticleId: sourceArticle?.id ?? null,
+        contentSnapshot: {
+          mode: activeTab,
+          sourceArticleId: sourceArticle?.id ?? null,
+          sourceArticleTitle: sourceArticle?.title ?? null,
+          sourceArticleType: sourceArticle?.articleType ?? null,
+          sourceKeywords: sourceArticle?.keywords ?? [],
+          optimizeForm,
+          repurposeForm,
+          rewriteResult: result,
+        },
+      })
+
+      setSaveStatus('已保存')
+      setToast({ type: 'success', message: '改写结果已正式保存，可在内容生成记录中查看。' })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '未知错误'
+      setToast({ type: 'error', message: `正式保存失败：${message}` })
+    } finally {
+      setActionLoadingKey(null)
+    }
   }
 
   const handleCopyResult = async () => {
-    const copyText = [result.title, result.summary, ...result.body].join('\n\n')
+    const copyText = result.body.join('\n\n')
 
     try {
       await navigator.clipboard.writeText(copyText)
@@ -138,28 +268,28 @@ function RewriteCenter() {
       // Ignore clipboard permission failures in the mock demo.
     }
 
-    setToast('已复制改写内容。')
+    setToast({ type: 'success', message: '已复制改写内容。' })
   }
 
   const filteredOptimizeArticles = useMemo(() => {
     const keyword = optimizeForm.articleSearch.trim()
     if (!keyword) {
-      return formalArticleRecords
+      return articles
     }
-    return formalArticleRecords.filter((item) => item.title.includes(keyword))
-  }, [optimizeForm.articleSearch])
+    return articles.filter((item) => item.title.includes(keyword) || item.keywords.some((tag) => tag.includes(keyword)))
+  }, [articles, optimizeForm.articleSearch])
 
   const filteredRepurposeArticles = useMemo(() => {
     const keyword = repurposeForm.articleSearch.trim()
     if (!keyword) {
-      return formalArticleRecords
+      return articles
     }
-    return formalArticleRecords.filter((item) => item.title.includes(keyword))
-  }, [repurposeForm.articleSearch])
+    return articles.filter((item) => item.title.includes(keyword) || item.keywords.some((tag) => tag.includes(keyword)))
+  }, [articles, repurposeForm.articleSearch])
 
   const toggleChannel = (channel: string) => {
     setSaveStatus('编辑中')
-    setToast('')
+    setToast(null)
     setRepurposeForm((current) => ({
       ...current,
       channel: current.channel === channel ? '' : channel,
@@ -199,31 +329,44 @@ function RewriteCenter() {
             </label>
             {isOptimizeSearchActive || optimizeForm.articleSearch ? (
               <div className="rewrite-search-results field--full">
-                {filteredOptimizeArticles.map((article) => (
-                  <button
-                    key={article.id}
-                    type="button"
-                    className="rewrite-search-item"
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => {
-                      setSelectedOptimizeArticle(article)
-                      updateOptimizeField('articleSearch', article.title)
-                    }}
-                  >
-                    <div>
-                      <strong>{article.title}</strong>
-                      <p>{article.articleType} · {article.keywords}</p>
-                    </div>
-                    <StatusBadge label={article.status} tone="green" />
-                  </button>
-                ))}
+                {isLoadingArticles ? (
+                  <div className="task-center-empty">
+                    <strong>正在加载正式文章</strong>
+                    <p>正在从 Supabase 读取 `generated_articles`，请稍候。</p>
+                  </div>
+                ) : filteredOptimizeArticles.length ? (
+                  filteredOptimizeArticles.map((article) => (
+                    <button
+                      key={article.id}
+                      type="button"
+                      className="rewrite-search-item"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => {
+                        setSelectedOptimizeArticle(article)
+                        updateOptimizeField('articleSearch', article.title)
+                        updateOptimizeField('originalContent', article.fullText)
+                      }}
+                    >
+                      <div>
+                        <strong>{article.title}</strong>
+                        <p>{article.articleType} · {article.keywords.join('、') || '暂无关键词'}</p>
+                      </div>
+                      <StatusBadge label="已正式保存" tone="green" />
+                    </button>
+                  ))
+                ) : (
+                  <div className="task-center-empty">
+                    <strong>暂无匹配正式文章</strong>
+                    <p>请尝试更换标题关键词，或先在 AI文章生成 页面正式保存文章。</p>
+                  </div>
+                )}
               </div>
             ) : null}
             {selectedOptimizeArticle ? (
               <div className="selected-article-card field--full">
                 <div>
                   <strong>{selectedOptimizeArticle.title}</strong>
-                  <p>{selectedOptimizeArticle.articleType} · {selectedOptimizeArticle.keywords}</p>
+                  <p>{selectedOptimizeArticle.articleType} · {selectedOptimizeArticle.keywords.join('、') || '暂无关键词'}</p>
                 </div>
                 <button
                   type="button"
@@ -231,6 +374,7 @@ function RewriteCenter() {
                   onClick={() => {
                     setSelectedOptimizeArticle(null)
                     updateOptimizeField('articleSearch', '')
+                    updateOptimizeField('originalContent', '')
                   }}
                 >
                   取消选择
@@ -333,31 +477,44 @@ function RewriteCenter() {
             </label>
             {isRepurposeSearchActive || repurposeForm.articleSearch ? (
               <div className="rewrite-search-results field--full">
-                {filteredRepurposeArticles.map((article) => (
-                  <button
-                    key={article.id}
-                    type="button"
-                    className="rewrite-search-item"
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => {
-                      setSelectedRepurposeArticle(article)
-                      updateRepurposeField('articleSearch', article.title)
-                    }}
-                  >
-                    <div>
-                      <strong>{article.title}</strong>
-                      <p>{article.articleType} · {article.keywords}</p>
-                    </div>
-                    <StatusBadge label={article.status} tone="green" />
-                  </button>
-                ))}
+                {isLoadingArticles ? (
+                  <div className="task-center-empty">
+                    <strong>正在加载正式文章</strong>
+                    <p>正在从 Supabase 读取 `generated_articles`，请稍候。</p>
+                  </div>
+                ) : filteredRepurposeArticles.length ? (
+                  filteredRepurposeArticles.map((article) => (
+                    <button
+                      key={article.id}
+                      type="button"
+                      className="rewrite-search-item"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => {
+                        setSelectedRepurposeArticle(article)
+                        updateRepurposeField('articleSearch', article.title)
+                        updateRepurposeField('originalContent', article.fullText)
+                      }}
+                    >
+                      <div>
+                        <strong>{article.title}</strong>
+                        <p>{article.articleType} · {article.keywords.join('、') || '暂无关键词'}</p>
+                      </div>
+                      <StatusBadge label="已正式保存" tone="green" />
+                    </button>
+                  ))
+                ) : (
+                  <div className="task-center-empty">
+                    <strong>暂无匹配正式文章</strong>
+                    <p>请尝试更换标题关键词，或先在 AI文章生成 页面正式保存文章。</p>
+                  </div>
+                )}
               </div>
             ) : null}
             {selectedRepurposeArticle ? (
               <div className="selected-article-card field--full">
                 <div>
                   <strong>{selectedRepurposeArticle.title}</strong>
-                  <p>{selectedRepurposeArticle.articleType} · {selectedRepurposeArticle.keywords}</p>
+                  <p>{selectedRepurposeArticle.articleType} · {selectedRepurposeArticle.keywords.join('、') || '暂无关键词'}</p>
                 </div>
                 <button
                   type="button"
@@ -365,6 +522,7 @@ function RewriteCenter() {
                   onClick={() => {
                     setSelectedRepurposeArticle(null)
                     updateRepurposeField('articleSearch', '')
+                    updateRepurposeField('originalContent', '')
                   }}
                 >
                   取消选择
@@ -458,17 +616,31 @@ function RewriteCenter() {
 
   const rightPanel = (
     <div className="workspace-stack">
-      {toast ? <div className="toast-message toast-message--success">{toast}</div> : null}
+      {toast ? (
+        <div className={`toast-message ${toast.type === 'error' ? 'toast-message--error' : 'toast-message--success'}`}>
+          {toast.message}
+        </div>
+      ) : null}
       <SectionCard
         title="改写结果预览"
         description="展示改写后的标题、优化说明、正文和渠道适配建议。"
         aside={
           <div className="inline-actions">
-            <button type="button" className="button button--secondary button--small" onClick={handleSaveDraft}>
-              保存草稿
+            <button
+              type="button"
+              className="button button--secondary button--small"
+              onClick={() => void handleSaveDraft()}
+              disabled={actionLoadingKey === 'draft'}
+            >
+              {actionLoadingKey === 'draft' ? '保存中...' : '保存草稿'}
             </button>
-            <button type="button" className="button button--primary button--small" onClick={handleFormalSave}>
-              正式保存
+            <button
+              type="button"
+              className="button button--primary button--small"
+              onClick={() => void handleFormalSave()}
+              disabled={actionLoadingKey === 'article'}
+            >
+              {actionLoadingKey === 'article' ? '保存中...' : '正式保存'}
             </button>
             <button type="button" className="button button--secondary button--small" onClick={handleCopyResult}>
               复制内容

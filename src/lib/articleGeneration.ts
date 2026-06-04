@@ -16,6 +16,7 @@ type ArticleDraftRow = {
   meta_description: string | null
   summary: string | null
   preview_body: string[] | null
+  full_text: string | null
   updated_at: string
   created_at: string
 }
@@ -25,9 +26,13 @@ type GeneratedArticleRow = {
   title: string
   article_type: string
   keywords: string[] | null
+  title_tag: string | null
   meta_description: string | null
   summary: string | null
   preview_body: string[] | null
+  full_text: string | null
+  source_article_id: string | null
+  content_snapshot: Record<string, unknown> | null
   updated_at: string
   created_at: string
 }
@@ -47,9 +52,12 @@ export type GeneratedArticleListItem = {
   articleType: string
   keywords: string[]
   savedAt: string
+  titleTag: string
   metaDescription: string
   summary: string
   previewBody: string[]
+  fullText: string
+  sourceArticleId: string | null
 }
 
 export type ArticleTaskTemplatePayload = {
@@ -66,6 +74,7 @@ export type ArticleTaskTemplatePayload = {
 export type ArticleDraftPayload = {
   title: string
   articleType: string
+  draftType?: string
   taskTemplateId?: string | null
   sourceGeneratedArticleId?: string | null
   titleTag?: string | null
@@ -83,6 +92,7 @@ export type ArticleDraftPayload = {
 export type GeneratedArticlePayload = {
   title: string
   articleType: string
+  sourceModule?: string
   keywords: string[]
   titleTag?: string | null
   metaDescription?: string | null
@@ -158,15 +168,24 @@ function mapDraftRowToTaskItem(row: ArticleDraftRow): TaskCenterListItem {
 }
 
 function mapGeneratedArticleRow(row: GeneratedArticleRow): GeneratedArticleListItem {
+  const previewBody = row.preview_body ?? []
+  const fallbackFullText =
+    previewBody.length > 0
+      ? [row.title, ...previewBody].join('\n\n')
+      : row.summary ?? ''
+
   return {
     id: row.id,
     title: row.title,
     articleType: row.article_type,
     keywords: row.keywords ?? [],
     savedAt: formatDateTime(row.updated_at || row.created_at),
+    titleTag: row.title_tag ?? row.title,
     metaDescription: row.meta_description ?? '',
     summary: row.summary ?? '',
-    previewBody: row.preview_body ?? [],
+    previewBody,
+    fullText: row.full_text ?? fallbackFullText,
+    sourceArticleId: row.source_article_id ?? null,
   }
 }
 
@@ -199,7 +218,7 @@ export async function createArticleDraft(payload: ArticleDraftPayload): Promise<
 
   const insertPayload = {
     task_type: 'article_draft',
-    draft_type: 'generator',
+    draft_type: payload.draftType ?? 'generator',
     title: payload.title,
     article_type: payload.articleType,
     status: 'draft',
@@ -230,7 +249,7 @@ export async function createGeneratedArticle(payload: GeneratedArticlePayload): 
   const supabase = getSupabaseClient()
 
   const insertPayload = {
-    source_module: 'article-generator',
+    source_module: payload.sourceModule ?? 'article-generator',
     title: payload.title,
     article_type: payload.articleType,
     keywords: normalizeTextList(payload.keywords),
@@ -277,7 +296,7 @@ export async function getArticleDrafts(): Promise<TaskCenterListItem[]> {
   const supabase = getSupabaseClient()
   const { data, error } = await supabase
     .from('article_drafts')
-    .select('id, title, article_type, title_tag, meta_description, summary, preview_body, updated_at, created_at')
+    .select('id, title, article_type, title_tag, meta_description, summary, preview_body, full_text, updated_at, created_at')
     .order('created_at', { ascending: false })
 
   if (error) {
@@ -291,7 +310,7 @@ export async function getGeneratedArticles(): Promise<GeneratedArticleListItem[]
   const supabase = getSupabaseClient()
   const { data, error } = await supabase
     .from('generated_articles')
-    .select('id, title, article_type, keywords, meta_description, summary, preview_body, updated_at, created_at')
+    .select('id, title, article_type, keywords, title_tag, meta_description, summary, preview_body, full_text, source_article_id, content_snapshot, updated_at, created_at')
     .order('created_at', { ascending: false })
 
   if (error) {
