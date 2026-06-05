@@ -4,6 +4,12 @@ type ArticleTaskTemplateRow = {
   id: string
   template_name: string
   article_type: string | null
+  purpose: string | null
+  channel: string | null
+  selected_source_categories: string[] | null
+  selected_source_ids: string[] | null
+  form_snapshot: Record<string, unknown> | null
+  notes: string | null
   updated_at: string
   created_at: string
 }
@@ -12,11 +18,15 @@ type ArticleDraftRow = {
   id: string
   title: string
   article_type: string | null
+  draft_type: string
   title_tag: string | null
   meta_description: string | null
   summary: string | null
   preview_body: string[] | null
   full_text: string | null
+  seo_summary: string | null
+  settings_snapshot: Record<string, unknown> | null
+  content_snapshot: Record<string, unknown> | null
   updated_at: string
   created_at: string
 }
@@ -58,6 +68,35 @@ export type GeneratedArticleListItem = {
   previewBody: string[]
   fullText: string
   sourceArticleId: string | null
+}
+
+export type ArticleTaskTemplateDetail = {
+  id: string
+  templateName: string
+  articleType: string | null
+  purpose: string | null
+  channel: string | null
+  selectedSourceCategories: string[]
+  selectedSourceIds: string[]
+  formSnapshot: Record<string, unknown>
+  notes: string | null
+  savedAt: string
+}
+
+export type ArticleDraftDetail = {
+  id: string
+  title: string
+  articleType: string | null
+  draftType: string
+  titleTag: string
+  metaDescription: string
+  summary: string
+  previewBody: string[]
+  fullText: string
+  seoSummary: string
+  settingsSnapshot: Record<string, unknown>
+  contentSnapshot: Record<string, unknown>
+  savedAt: string
 }
 
 export type ArticleTaskTemplatePayload = {
@@ -189,6 +228,41 @@ function mapGeneratedArticleRow(row: GeneratedArticleRow): GeneratedArticleListI
   }
 }
 
+function mapTemplateRowToDetail(row: ArticleTaskTemplateRow): ArticleTaskTemplateDetail {
+  return {
+    id: row.id,
+    templateName: row.template_name,
+    articleType: row.article_type,
+    purpose: row.purpose ?? null,
+    channel: row.channel ?? null,
+    selectedSourceCategories: row.selected_source_categories ?? [],
+    selectedSourceIds: row.selected_source_ids ?? [],
+    formSnapshot: row.form_snapshot ?? {},
+    notes: row.notes ?? null,
+    savedAt: formatDateTime(row.updated_at || row.created_at),
+  }
+}
+
+function mapDraftRowToDetail(row: ArticleDraftRow): ArticleDraftDetail {
+  const previewBody = row.preview_body ?? []
+
+  return {
+    id: row.id,
+    title: row.title,
+    articleType: row.article_type,
+    draftType: row.draft_type,
+    titleTag: row.title_tag ?? row.title,
+    metaDescription: row.meta_description ?? '',
+    summary: row.summary ?? '',
+    previewBody,
+    fullText: row.full_text ?? previewBody.join('\n\n'),
+    seoSummary: row.seo_summary ?? row.summary ?? '',
+    settingsSnapshot: row.settings_snapshot ?? {},
+    contentSnapshot: row.content_snapshot ?? {},
+    savedAt: formatDateTime(row.updated_at || row.created_at),
+  }
+}
+
 export async function createArticleTaskTemplate(payload: ArticleTaskTemplatePayload): Promise<ArticleTaskTemplateRow> {
   const supabase = getSupabaseClient()
 
@@ -282,7 +356,7 @@ export async function getArticleTaskTemplates(): Promise<TaskCenterListItem[]> {
   const supabase = getSupabaseClient()
   const { data, error } = await supabase
     .from('article_task_templates')
-    .select('id, template_name, article_type, updated_at, created_at')
+    .select('id, template_name, article_type, purpose, channel, selected_source_categories, selected_source_ids, form_snapshot, notes, updated_at, created_at')
     .order('created_at', { ascending: false })
 
   if (error) {
@@ -296,7 +370,7 @@ export async function getArticleDrafts(): Promise<TaskCenterListItem[]> {
   const supabase = getSupabaseClient()
   const { data, error } = await supabase
     .from('article_drafts')
-    .select('id, title, article_type, title_tag, meta_description, summary, preview_body, full_text, updated_at, created_at')
+    .select('id, title, article_type, draft_type, title_tag, meta_description, summary, preview_body, full_text, seo_summary, settings_snapshot, content_snapshot, updated_at, created_at')
     .order('created_at', { ascending: false })
 
   if (error) {
@@ -304,6 +378,36 @@ export async function getArticleDrafts(): Promise<TaskCenterListItem[]> {
   }
 
   return (data as ArticleDraftRow[]).map(mapDraftRowToTaskItem)
+}
+
+export async function getArticleTaskTemplateDetail(id: string): Promise<ArticleTaskTemplateDetail> {
+  const supabase = getSupabaseClient()
+  const { data, error } = await supabase
+    .from('article_task_templates')
+    .select('id, template_name, article_type, purpose, channel, selected_source_categories, selected_source_ids, form_snapshot, notes, updated_at, created_at')
+    .eq('id', id)
+    .single()
+
+  if (error) {
+    throw new Error(error.message)
+  }
+
+  return mapTemplateRowToDetail(data as ArticleTaskTemplateRow)
+}
+
+export async function getArticleDraftDetail(id: string): Promise<ArticleDraftDetail> {
+  const supabase = getSupabaseClient()
+  const { data, error } = await supabase
+    .from('article_drafts')
+    .select('id, title, article_type, draft_type, title_tag, meta_description, summary, preview_body, full_text, seo_summary, settings_snapshot, content_snapshot, updated_at, created_at')
+    .eq('id', id)
+    .single()
+
+  if (error) {
+    throw new Error(error.message)
+  }
+
+  return mapDraftRowToDetail(data as ArticleDraftRow)
 }
 
 export async function getGeneratedArticles(): Promise<GeneratedArticleListItem[]> {

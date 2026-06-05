@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 
 type WorkspaceLayoutProps = {
   backHref?: string
+  onBackClick?: () => void
   title: string
   subtitle: string
   statusLabel: string
@@ -18,6 +19,7 @@ type WorkspaceLayoutProps = {
 
 function WorkspaceLayout({
   backHref = '#',
+  onBackClick,
   title,
   subtitle,
   statusLabel,
@@ -31,7 +33,16 @@ function WorkspaceLayout({
       {!pageHeader ? (
         <header className="workspace-header">
           <div className="workspace-header__left">
-            <a className="workspace-header__back" href={backHref}>
+            <a
+              className="workspace-header__back"
+              href={backHref}
+              onClick={(event) => {
+                if (onBackClick) {
+                  event.preventDefault()
+                  onBackClick()
+                }
+              }}
+            >
               Back
             </a>
             <div>
@@ -56,7 +67,16 @@ function WorkspaceLayout({
           className={`page-title-banner workspace-title-banner page-title-banner--workspace ${pageHeader.className ?? ''}`.trim()}
         >
           <div className="page-title-banner__toolbar">
-            <a className="button button--secondary button--small workspace-header__back" href={backHref}>
+            <a
+              className="button button--secondary button--small workspace-header__back"
+              href={backHref}
+              onClick={(event) => {
+                if (onBackClick) {
+                  event.preventDefault()
+                  onBackClick()
+                }
+              }}
+            >
               Back
             </a>
             <div className="workspace-header__status">

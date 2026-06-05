@@ -25,6 +25,16 @@ type DataSourceRow = {
   updated_at: string
 }
 
+export type DataSourceContentItem = {
+  id: string
+  name: string
+  source_type: string
+  source_category: string
+  raw_content: string
+  parsed_summary: string
+  keywords: string[]
+}
+
 export type DataSourceListItem = {
   id: string
   name: string
@@ -122,6 +132,18 @@ function mapRowToListItem(row: DataSourceRow): DataSourceListItem {
   }
 }
 
+function mapRowToContentItem(row: DataSourceRow): DataSourceContentItem {
+  return {
+    id: row.id,
+    name: row.name,
+    source_type: row.source_type,
+    source_category: row.source_category,
+    raw_content: row.raw_content ?? '',
+    parsed_summary: row.parsed_summary ?? '',
+    keywords: normalizeKeywords(row.keywords),
+  }
+}
+
 export async function getDataSources(): Promise<DataSourceListItem[]> {
   const supabase = getSupabaseClient()
   const { data, error } = await supabase
@@ -134,6 +156,20 @@ export async function getDataSources(): Promise<DataSourceListItem[]> {
   }
 
   return (data as DataSourceRow[]).map(mapRowToListItem)
+}
+
+export async function getDataSourceContents(): Promise<DataSourceContentItem[]> {
+  const supabase = getSupabaseClient()
+  const { data, error } = await supabase
+    .from('data_sources')
+    .select('id, name, source_type, source_category, raw_content, parsed_summary, keywords')
+    .order('updated_at', { ascending: false })
+
+  if (error) {
+    throw new Error(error.message)
+  }
+
+  return (data as DataSourceRow[]).map(mapRowToContentItem)
 }
 
 export async function createDataSource(payload: CreateDataSourcePayload): Promise<DataSourceListItem> {

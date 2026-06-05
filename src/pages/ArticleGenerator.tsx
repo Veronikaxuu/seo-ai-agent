@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import SectionCard from '../components/SectionCard'
 import WorkspaceLayout from '../components/WorkspaceLayout'
 import {
@@ -15,11 +15,22 @@ import {
   titleModeOptions,
   type ArticlePreviewData,
 } from '../data/mockData'
+import { generateArticle, type GenerateArticleResponse } from '../lib/aiGeneration'
+import type { ArticleDraftDetail } from '../lib/articleGeneration'
 import {
   createArticleDraft,
   createArticleTaskTemplate,
   createGeneratedArticle,
 } from '../lib/articleGeneration'
+import {
+  clearArticleGeneratorRecoveryState,
+  getArticleGeneratorWorkspace,
+  getEditingDraft,
+  getEditingTemplate,
+  saveArticleGeneratorWorkspace,
+  saveRewriteFromGeneratedArticle,
+} from '../lib/articleWorkspace'
+import { getDataSourceContents, type DataSourceContentItem } from '../lib/dataSources'
 
 type GeneratorForm = {
   taskTitle: string
@@ -101,10 +112,155 @@ function buildPreviewBody(articlePreview: ArticlePreviewData): string[] {
   return articlePreview.sections.flatMap((section) => section.paragraphs)
 }
 
-function buildFullText(title: string, articlePreview: ArticlePreviewData): string {
-  return [title, articlePreviewLead, ...articlePreview.sections.flatMap((section) => [section.heading, ...section.paragraphs]), 'CTA', articlePreview.cta].join(
-    '\n\n',
-  )
+function buildFullText(title: string, articlePreview: ArticlePreviewData, leadText: string): string {
+  return [title, leadText, ...articlePreview.sections.flatMap((section) => [section.heading, ...section.paragraphs]), 'CTA', articlePreview.cta].join('\n\n')
+}
+
+function buildArticleSections(content: string): ArticlePreviewData['sections'] {
+  const blocks = content
+    .split(/\n{2,}/)
+    .map((block) => block.trim())
+    .filter(Boolean)
+
+  if (blocks.length === 0) {
+    return generatedArticlePreview.sections
+  }
+
+  const sections: ArticlePreviewData['sections'] = []
+  let pendingHeading = ''
+
+  blocks.forEach((block, index) => {
+    const normalizedBlock = block.replace(/^#{1,6}\s*/, '').trim()
+    const isHeadingBlock =
+      normalizedBlock.length <= 28 && !/[。！？.!?]/.test(normalizedBlock) && !normalizedBlock.includes('，')
+
+    if (isHeadingBlock) {
+      pendingHeading = normalizedBlock
+      return
+    }
+
+    const paragraphs = normalizedBlock
+      .split(/\n/)
+      .map((paragraph) => paragraph.trim())
+      .filter(Boolean)
+
+    sections.push({
+      heading: pendingHeading || `正文内容 ${sections.length + 1}`,
+      paragraphs: paragraphs.length > 0 ? paragraphs : [normalizedBlock],
+    })
+
+    pendingHeading = ''
+
+    if (index === blocks.length - 1 && sections.length === 0) {
+      sections.push({
+        heading: '正文内容',
+        paragraphs: [normalizedBlock],
+      })
+    }
+  })
+
+  return sections.length > 0 ? sections : generatedArticlePreview.sections
+}
+
+function buildArticlePreviewFromResponse(response: GenerateArticleResponse, includeCta: boolean): ArticlePreviewData {
+  const sections = buildArticleSections(response.content)
+  const normalizedLength = response.content.replace(/\s+/g, '').length
+
+  return {
+    seoScore: response.score,
+    seoState: `${response.scoreLabel} / DeepSeek生成结果`,
+    seoSummary: response.summary,
+    titleTag: response.seoTitle,
+    metaDescription: response.metaDescription,
+    wordCount: `${normalizedLength}字`,
+    sections,
+    cta: includeCta ? '如需继续优化标题、摘要或多渠道改写，可在保存后进入智能改写中心继续处理。' : '',
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+function mergeGeneratorForm(candidate: unknown): GeneratorForm {
+  if (!isRecord(candidate)) {
+    return initialForm
+  }
+
+  return {
+    ...initialForm,
+    ...candidate,
+  } as GeneratorForm
+}
+
+function mergeArticlePreview(candidate: unknown): ArticlePreviewData {
+  if (!isRecord(candidate)) {
+    return defaultArticlePreview
+  }
+
+  return {
+    ...defaultArticlePreview,
+    ...candidate,
+  } as ArticlePreviewData
+}
+
+function getStringArrayValue(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return []
+  }
+
+  return value.map((item) => String(item ?? '').trim()).filter(Boolean)
+}
+
+function buildGeneratedResultFromDraft(detail: ArticleDraftDetail): GenerateArticleResponse | null {
+  const contentSnapshot = isRecord(detail.contentSnapshot) ? detail.contentSnapshot : {}
+  const savedResult = contentSnapshot.generatedResult
+
+  if (isRecord(savedResult)) {
+    return savedResult as GenerateArticleResponse
+  }
+
+  const keywordGroups = isRecord(contentSnapshot.keywordGroups) ? contentSnapshot.keywordGroups : {}
+
+  return {
+    title: detail.title,
+    seoTitle: detail.titleTag,
+    metaDescription: detail.metaDescription,
+    content: detail.fullText || detail.previewBody.join('\n\n'),
+    primaryKeywords: getStringArrayValue(keywordGroups.primaryKeywords),
+    secondaryKeywords: getStringArrayValue(keywordGroups.secondaryKeywords),
+    semanticKeywords: getStringArrayValue(keywordGroups.semanticKeywords),
+    longTailKeywords: getStringArrayValue(keywordGroups.longTailKeywords),
+    score: 80,
+    scoreLabel: '草稿恢复',
+    summary: detail.summary || detail.seoSummary,
+  }
+}
+
+function buildWorkspaceStatePayload(params: {
+  form: GeneratorForm
+  articlePreview: ArticlePreviewData
+  templateName: string
+  selectedFiles: string[]
+  painPointsExpanded: boolean
+  sellingPointsExpanded: boolean
+  generatedResult: GenerateArticleResponse | null
+  lastSavedTemplateId: string | null
+  lastSavedDraftId: string | null
+  generatedAt: string | null
+}) {
+  return {
+    form: params.form,
+    articlePreview: params.articlePreview,
+    templateName: params.templateName,
+    selectedFiles: params.selectedFiles,
+    painPointsExpanded: params.painPointsExpanded,
+    sellingPointsExpanded: params.sellingPointsExpanded,
+    generatedResult: params.generatedResult,
+    lastSavedTemplateId: params.lastSavedTemplateId,
+    lastSavedDraftId: params.lastSavedDraftId,
+    generatedAt: params.generatedAt,
+  }
 }
 
 function ArticleGenerator() {
@@ -121,19 +277,54 @@ function ArticleGenerator() {
   const [actionLoadingKey, setActionLoadingKey] = useState<string | null>(null)
   const [lastSavedTemplateId, setLastSavedTemplateId] = useState<string | null>(null)
   const [lastSavedDraftId, setLastSavedDraftId] = useState<string | null>(null)
+  const [sourceContents, setSourceContents] = useState<DataSourceContentItem[]>([])
+  const [isGenerating, setIsGenerating] = useState(false)
+  const [generatedResult, setGeneratedResult] = useState<GenerateArticleResponse | null>(null)
+  const [generatedAt, setGeneratedAt] = useState<string | null>(null)
+  const [isBackConfirmOpen, setIsBackConfirmOpen] = useState(false)
+  const [hasRestoredWorkspace, setHasRestoredWorkspace] = useState(false)
+  const [isWorkspacePersistenceEnabled, setIsWorkspacePersistenceEnabled] = useState(true)
 
   const linkedSourceCount = form.selectedSources.length
-  const generatedTitle = form.titleMode === '手动输入' && form.manualTitle ? form.manualTitle : form.taskTitle
+  const generatedTitle =
+    generatedResult?.title || (form.titleMode === '手动输入' && form.manualTitle ? form.manualTitle : form.taskTitle)
+  const previewLeadText = generatedResult?.summary || articlePreviewLead
   const titleLength = articlePreview.titleTag.length
   const metaLength = articlePreview.metaDescription.length
-  const primaryKeywords = useMemo(() => splitKeywords(form.primaryKeyword), [form.primaryKeyword])
-  const secondaryKeywords = useMemo(() => splitKeywords(form.secondaryKeywords), [form.secondaryKeywords])
-  const semanticKeywords = useMemo(() => splitKeywords(form.semanticKeywords), [form.semanticKeywords])
-  const longTailKeywords = useMemo(() => splitKeywords(form.longTailKeywords), [form.longTailKeywords])
+  const primaryKeywords = useMemo(
+    () => (generatedResult?.primaryKeywords.length ? generatedResult.primaryKeywords : splitKeywords(form.primaryKeyword)),
+    [form.primaryKeyword, generatedResult?.primaryKeywords],
+  )
+  const secondaryKeywords = useMemo(
+    () => (generatedResult?.secondaryKeywords.length ? generatedResult.secondaryKeywords : splitKeywords(form.secondaryKeywords)),
+    [form.secondaryKeywords, generatedResult?.secondaryKeywords],
+  )
+  const semanticKeywords = useMemo(
+    () => (generatedResult?.semanticKeywords.length ? generatedResult.semanticKeywords : splitKeywords(form.semanticKeywords)),
+    [form.semanticKeywords, generatedResult?.semanticKeywords],
+  )
+  const longTailKeywords = useMemo(
+    () => (generatedResult?.longTailKeywords.length ? generatedResult.longTailKeywords : splitKeywords(form.longTailKeywords)),
+    [form.longTailKeywords, generatedResult?.longTailKeywords],
+  )
   const allKeywords = useMemo(
     () => [...new Set([...primaryKeywords, ...secondaryKeywords, ...semanticKeywords, ...longTailKeywords])],
     [longTailKeywords, primaryKeywords, secondaryKeywords, semanticKeywords],
   )
+
+  useEffect(() => {
+    const loadSourceContents = async () => {
+      try {
+        const rows = await getDataSourceContents()
+        setSourceContents(rows)
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '未知错误'
+        showToast(`读取知识来源失败：${message}`, 'error')
+      }
+    }
+
+    void loadSourceContents()
+  }, [])
 
   const selectedSourceSummary = useMemo(
     () => `已关联 ${linkedSourceCount} 类知识来源，已指定 ${selectedFiles.length} 个特定文件`,
@@ -188,6 +379,184 @@ function ArticleGenerator() {
     setToast({ type, message })
   }
 
+  const getSelectedSourceContents = () => {
+    return sourceContents.filter((source) => {
+      const matchesCategory = form.selectedSources.includes(source.source_category)
+
+      if (!matchesCategory) {
+        return false
+      }
+
+      if (selectedFiles.length === 0) {
+        return true
+      }
+
+      return selectedFiles.includes(source.name)
+    })
+  }
+
+  const hasWorkspaceChanges = useMemo(() => {
+    return (
+      JSON.stringify(form) !== JSON.stringify(initialForm) ||
+      JSON.stringify(articlePreview) !== JSON.stringify(defaultArticlePreview) ||
+      selectedFiles.length > 0 ||
+      generatedResult !== null ||
+      generatedAt !== null
+    )
+  }, [articlePreview, form, generatedAt, generatedResult, selectedFiles])
+
+  useEffect(() => {
+    const editingDraft = getEditingDraft()
+    const editingTemplate = getEditingTemplate()
+    const savedWorkspace = getArticleGeneratorWorkspace()
+
+    if (editingDraft?.route === 'article-generator') {
+      const restoredForm = mergeGeneratorForm(editingDraft.draft.settingsSnapshot.fullForm)
+      const restoredPreview = mergeArticlePreview(editingDraft.draft.contentSnapshot.articlePreview)
+      const restoredResult = buildGeneratedResultFromDraft(editingDraft.draft)
+
+      setForm(restoredForm)
+      setArticlePreview(restoredPreview)
+      setTemplateName(editingDraft.draft.title)
+      setSelectedFiles(getStringArrayValue(editingDraft.draft.settingsSnapshot.selectedFiles))
+      setPainPointsExpanded(Boolean(restoredForm.painPoints))
+      setSellingPointsExpanded(Boolean(restoredForm.sellingPoints))
+      setGeneratedResult(restoredResult)
+      setGeneratedAt(new Date().toISOString())
+      setLastSavedDraftId(editingDraft.draft.id)
+      setSaveStatus('已恢复')
+      setHasRestoredWorkspace(true)
+      showToast('已恢复任务中心中的文章草稿，可继续编辑。')
+      return
+    }
+
+    if (editingTemplate?.route === 'article-generator') {
+      const restoredForm = mergeGeneratorForm(editingTemplate.template.formSnapshot.fullForm)
+
+      setForm(restoredForm)
+      setArticlePreview(defaultArticlePreview)
+      setTemplateName(editingTemplate.template.templateName)
+      setSelectedFiles(getStringArrayValue(editingTemplate.template.formSnapshot.selectedFiles))
+      setPainPointsExpanded(Boolean(restoredForm.painPoints))
+      setSellingPointsExpanded(Boolean(restoredForm.sellingPoints))
+      setGeneratedResult(null)
+      setGeneratedAt(null)
+      setLastSavedTemplateId(editingTemplate.template.id)
+      setSaveStatus('已恢复')
+      setHasRestoredWorkspace(true)
+      showToast('已恢复任务模板配置，可继续生成文章。')
+      return
+    }
+
+    if (savedWorkspace) {
+      setForm(mergeGeneratorForm(savedWorkspace.form))
+      setArticlePreview(mergeArticlePreview(savedWorkspace.articlePreview))
+      setTemplateName(savedWorkspace.templateName || '保湿精华液产品介绍模板')
+      setSelectedFiles(savedWorkspace.selectedFiles ?? [])
+      setPainPointsExpanded(Boolean(savedWorkspace.painPointsExpanded))
+      setSellingPointsExpanded(Boolean(savedWorkspace.sellingPointsExpanded))
+      setGeneratedResult(savedWorkspace.generatedResult ?? null)
+      setGeneratedAt(savedWorkspace.generatedAt ?? null)
+      setLastSavedTemplateId(savedWorkspace.lastSavedTemplateId ?? null)
+      setLastSavedDraftId(savedWorkspace.lastSavedDraftId ?? null)
+      setSaveStatus('已恢复')
+      setHasRestoredWorkspace(true)
+      showToast('已恢复上次保留的文章生成内容。')
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!isWorkspacePersistenceEnabled) {
+      return
+    }
+
+    if (!hasRestoredWorkspace && !hasWorkspaceChanges) {
+      return
+    }
+
+    saveArticleGeneratorWorkspace(
+      buildWorkspaceStatePayload({
+        form,
+        articlePreview,
+        templateName,
+        selectedFiles,
+        painPointsExpanded,
+        sellingPointsExpanded,
+        generatedResult,
+        lastSavedTemplateId,
+        lastSavedDraftId,
+        generatedAt,
+      }),
+    )
+  }, [
+    articlePreview,
+    form,
+    generatedAt,
+    generatedResult,
+    hasRestoredWorkspace,
+    hasWorkspaceChanges,
+    isWorkspacePersistenceEnabled,
+    lastSavedDraftId,
+    lastSavedTemplateId,
+    painPointsExpanded,
+    selectedFiles,
+    sellingPointsExpanded,
+    templateName,
+  ])
+
+  const navigateAwayFromWorkspace = () => {
+    window.location.hash = 'dashboard'
+  }
+
+  const handleBackClick = () => {
+    if (hasWorkspaceChanges) {
+      setIsBackConfirmOpen(true)
+      return
+    }
+
+    navigateAwayFromWorkspace()
+  }
+
+  const handleKeepWorkspaceAndLeave = () => {
+    saveArticleGeneratorWorkspace(
+      buildWorkspaceStatePayload({
+        form,
+        articlePreview,
+        templateName,
+        selectedFiles,
+        painPointsExpanded,
+        sellingPointsExpanded,
+        generatedResult,
+        lastSavedTemplateId,
+        lastSavedDraftId,
+        generatedAt,
+      }),
+    )
+    setIsBackConfirmOpen(false)
+    navigateAwayFromWorkspace()
+  }
+
+  const handleDiscardWorkspaceAndLeave = () => {
+    setIsWorkspacePersistenceEnabled(false)
+    clearArticleGeneratorRecoveryState()
+    setForm(initialForm)
+    setArticlePreview(defaultArticlePreview)
+    setTemplateName('保湿精华液产品介绍模板')
+    setFileSearchQuery('')
+    setSelectedFiles([])
+    setPainPointsExpanded(false)
+    setSellingPointsExpanded(false)
+    setGeneratedResult(null)
+    setGeneratedAt(null)
+    setLastSavedTemplateId(null)
+    setLastSavedDraftId(null)
+    setToast(null)
+    setSaveStatus('已保存')
+    setHasRestoredWorkspace(false)
+    setIsBackConfirmOpen(false)
+    navigateAwayFromWorkspace()
+  }
+
   const settingsSnapshot = {
     taskTitle: form.taskTitle,
     sourceCategories: form.selectedSources,
@@ -230,8 +599,9 @@ function ArticleGenerator() {
     title: generatedTitle,
     sourceCategories: form.selectedSources,
     selectedFiles,
-    articleLead: articlePreviewLead,
+    articleLead: previewLeadText,
     articlePreview,
+    generatedResult,
     keywordGroups: {
       primaryKeywords,
       secondaryKeywords,
@@ -241,16 +611,55 @@ function ArticleGenerator() {
     allKeywords,
   }
 
-  const handleGenerate = () => {
-    setArticlePreview({
-      ...generatedArticlePreview,
-      titleTag:
-        form.titleMode === '手动输入' && form.manualTitle
-          ? form.manualTitle
-          : generatedArticlePreview.titleTag,
-    })
-    setSaveStatus('已保存')
-    showToast('文章已生成')
+  const handleGenerate = async () => {
+    setIsGenerating(true)
+    setSaveStatus('生成中')
+    showToast('正在调用本地 AI 服务生成文章，请稍候。')
+
+    try {
+      const filteredSources = getSelectedSourceContents()
+
+      const response = await generateArticle({
+        articleTopic: form.articleTopic,
+        articleType: form.articleType,
+        targetAudience: form.audience,
+        contentBrief: form.contentBrief,
+        painPoints: form.painPoints,
+        sellingPoints: form.sellingPoints,
+        primaryKeywords: splitKeywords(form.primaryKeyword),
+        secondaryKeywords: splitKeywords(form.secondaryKeywords),
+        semanticKeywords: splitKeywords(form.semanticKeywords),
+        longTailKeywords: splitKeywords(form.longTailKeywords),
+        selectedSources: filteredSources,
+        articleLength: form.articleLength,
+        tone: form.style,
+        structureOptions: {
+          includeIntro: form.includeIntro,
+          includeToc: form.includeToc,
+          includeConclusion: form.includeConclusion,
+          includeCta: form.includeCta,
+        },
+      })
+
+      setGeneratedResult(response)
+      setArticlePreview(buildArticlePreviewFromResponse(response, form.includeCta))
+      setGeneratedAt(new Date().toISOString())
+      setForm((current) => ({
+        ...current,
+        primaryKeyword: response.primaryKeywords.join(', '),
+        secondaryKeywords: response.secondaryKeywords.join(', '),
+        semanticKeywords: response.semanticKeywords.join(', '),
+        longTailKeywords: response.longTailKeywords.join(', '),
+      }))
+      setSaveStatus('已保存')
+      showToast('文章已生成')
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '未知错误'
+      setSaveStatus('编辑中')
+      showToast(`生成文章失败：${message}`, 'error')
+    } finally {
+      setIsGenerating(false)
+    }
   }
 
   const handleSaveDraft = async () => {
@@ -265,7 +674,7 @@ function ArticleGenerator() {
         metaDescription: articlePreview.metaDescription,
         summary: articlePreview.seoSummary,
         previewBody: buildPreviewBody(articlePreview),
-        fullText: buildFullText(generatedTitle, articlePreview),
+        fullText: buildFullText(generatedTitle, articlePreview, previewLeadText),
         seoScore: articlePreview.seoScore,
         seoState: articlePreview.seoState,
         seoSummary: articlePreview.seoSummary,
@@ -335,7 +744,7 @@ function ArticleGenerator() {
           heading: section.heading,
           paragraphs: section.paragraphs,
         })),
-        fullText: buildFullText(generatedTitle, articlePreview),
+        fullText: buildFullText(generatedTitle, articlePreview, previewLeadText),
         seoScore: articlePreview.seoScore,
         seoState: articlePreview.seoState,
         seoSummary: articlePreview.seoSummary,
@@ -367,6 +776,30 @@ function ArticleGenerator() {
     }
 
     showToast('已复制全文。')
+  }
+
+  const handleGoToRewriteCenter = () => {
+    if (generatedResult) {
+      const selectedSourceIds = getSelectedSourceContents().map((source) => source.id)
+
+      saveRewriteFromGeneratedArticle({
+        title: generatedTitle,
+        content: buildFullText(generatedTitle, articlePreview, previewLeadText),
+        article_type: form.articleType,
+        seo_title: articlePreview.titleTag,
+        meta_description: articlePreview.metaDescription,
+        primary_keywords: primaryKeywords,
+        secondary_keywords: secondaryKeywords,
+        semantic_keywords: semanticKeywords,
+        long_tail_keywords: longTailKeywords,
+        rank_score: articlePreview.seoScore,
+        source_ids: selectedSourceIds,
+        from: 'article_generator',
+        savedAt: generatedAt || new Date().toISOString(),
+      })
+    }
+
+    window.location.hash = 'rewrite-center'
   }
 
   const leftPanel = (
@@ -748,13 +1181,14 @@ function ArticleGenerator() {
       </SectionCard>
 
       <div className="workspace-action-bar">
-        <button type="button" className="button button--primary" onClick={handleGenerate}>
-          生成文章
+        <button type="button" className="button button--primary" onClick={() => void handleGenerate()} disabled={isGenerating}>
+          {isGenerating ? '生成中...' : '生成文章'}
         </button>
         <button type="button" className="button button--secondary" onClick={() => setIsTemplateModalOpen(true)}>
           保存任务模板
         </button>
       </div>
+      {isGenerating ? <div className="inline-note">正在调用本地 DeepSeek 服务生成文章，请稍候，当前配置不会被清空。</div> : null}
     </div>
   )
 
@@ -769,7 +1203,7 @@ function ArticleGenerator() {
       <SectionCard
         title="SEO 评分"
         description={articlePreview.seoSummary}
-        aside={<span className="score-pill">{articlePreview.seoScore}% 良好</span>}
+        aside={<span className="score-pill">{articlePreview.seoScore}% {generatedResult?.scoreLabel || '良好'}</span>}
       >
         <div className="seo-score-panel" />
       </SectionCard>
@@ -823,16 +1257,16 @@ function ArticleGenerator() {
             >
               {actionLoadingKey === 'article' ? '保存中...' : '正式保存文章'}
             </button>
-            <a className="button button--secondary button--small" href="#rewrite-center">
+            <button type="button" className="button button--secondary button--small" onClick={handleGoToRewriteCenter}>
               进入智能改写
-            </a>
+            </button>
           </div>
         }
       >
         <article className="article-preview">
           <h1>{generatedTitle}</h1>
           <p className="article-preview__lead">
-            {articlePreviewLead}
+            {previewLeadText}
           </p>
           {articlePreview.sections.map((section) => (
             <section key={section.heading} className="article-preview__section">
@@ -863,6 +1297,7 @@ function ArticleGenerator() {
         title={form.taskTitle}
         subtitle="工作台模式：左侧配置文章参数与知识来源，右侧实时查看 mock 生成结果。"
         statusLabel={saveStatus}
+        onBackClick={handleBackClick}
         pageHeader={{
           className: 'workspace-title-banner--article-generator',
           eyebrow: 'ARTICLE GENERATOR',
@@ -907,6 +1342,36 @@ function ArticleGenerator() {
                 disabled={actionLoadingKey === 'template'}
               >
                 {actionLoadingKey === 'template' ? '保存中...' : '确认保存'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {isBackConfirmOpen ? (
+        <div className="modal-backdrop" role="presentation" onClick={() => setIsBackConfirmOpen(false)}>
+          <div
+            className="modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="article-generator-back-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="modal-card__header">
+              <div>
+                <h2 id="article-generator-back-title">是否保留当前文章生成内容？</h2>
+                <p>保留后，下次回到 AI文章生成页面会恢复当前填写内容和生成结果；不保留则清空本次未保存内容。</p>
+              </div>
+            </div>
+            <div className="modal-card__actions">
+              <button type="button" className="button button--secondary" onClick={() => setIsBackConfirmOpen(false)}>
+                取消
+              </button>
+              <button type="button" className="button button--secondary" onClick={handleDiscardWorkspaceAndLeave}>
+                不保留
+              </button>
+              <button type="button" className="button button--primary" onClick={handleKeepWorkspaceAndLeave}>
+                保留
               </button>
             </div>
           </div>

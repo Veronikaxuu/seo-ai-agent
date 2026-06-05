@@ -18,8 +18,10 @@ import {
   createArticleDraft,
   createGeneratedArticle,
   getGeneratedArticles,
+  type ArticleDraftDetail,
   type GeneratedArticleListItem,
 } from '../lib/articleGeneration'
+import { getEditingDraft, getRewriteFromGeneratedArticle, type RewriteFromGeneratedArticlePayload } from '../lib/articleWorkspace'
 
 type RewriteTab = 'optimize' | 'repurpose'
 
@@ -84,6 +86,76 @@ function buildRewriteFullText(result: RewriteResult): string {
   return [result.title, result.summary, ...result.body].join('\n\n')
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+function restoreRewriteResult(detail: ArticleDraftDetail): RewriteResult {
+  const contentSnapshot = isRecord(detail.contentSnapshot) ? detail.contentSnapshot : {}
+  const savedResult = contentSnapshot.rewriteResult
+
+  if (isRecord(savedResult)) {
+    return savedResult as RewriteResult
+  }
+
+  return {
+    title: detail.title,
+    summary: detail.summary || detail.seoSummary || detail.metaDescription,
+    body: detail.previewBody.length > 0 ? detail.previewBody : [detail.fullText].filter(Boolean),
+    keywordTips: splitKeywords(detail.metaDescription).slice(0, 3),
+    channelAdvice: splitKeywords(detail.metaDescription).slice(0, 3),
+  }
+}
+
+type RewriteSourceArticle = Pick<
+  GeneratedArticleListItem,
+  'title' | 'articleType' | 'keywords' | 'savedAt' | 'titleTag' | 'metaDescription' | 'summary' | 'previewBody' | 'fullText'
+>
+
+function buildRewritePreviewBody(content: string): string[] {
+  return content
+    .split(/\n{2,}/)
+    .map((block) => block.trim())
+    .filter(Boolean)
+}
+
+function buildRewriteResultFromSourceArticle(article: RewriteSourceArticle): RewriteResult {
+  const previewBody = article.previewBody.length > 0 ? article.previewBody : buildRewritePreviewBody(article.fullText)
+  const normalizedBody = previewBody.filter((paragraph) => paragraph !== article.title)
+  const keywordTips = article.keywords.length > 0 ? article.keywords.slice(0, 4) : splitKeywords(article.metaDescription).slice(0, 4)
+
+  return {
+    title: article.title,
+    summary: article.summary || article.metaDescription || normalizedBody[0] || '',
+    body: normalizedBody.length > 0 ? normalizedBody : [article.fullText].filter(Boolean),
+    keywordTips,
+    channelAdvice: [
+      `当前文章类型：${article.articleType || '未分类'}`,
+      '已带入 AI文章生成中的当前文章',
+      '如需切换其他历史文章，可在左侧重新搜索并选择',
+    ],
+  }
+}
+
+function buildTemporarySelectedArticle(
+  payload: RewriteFromGeneratedArticlePayload,
+  keywords: string[],
+): GeneratedArticleListItem {
+  return {
+    id: `from-generator-${payload.savedAt}`,
+    title: payload.title,
+    articleType: payload.article_type,
+    keywords,
+    savedAt: payload.savedAt,
+    titleTag: payload.seo_title,
+    metaDescription: payload.meta_description,
+    summary: payload.meta_description,
+    previewBody: buildRewritePreviewBody(payload.content),
+    fullText: payload.content,
+    sourceArticleId: null,
+  }
+}
+
 function RewriteCenter() {
   const [activeTab, setActiveTab] = useState<RewriteTab>('optimize')
   const [optimizeForm, setOptimizeForm] = useState<OptimizeForm>(initialOptimizeForm)
@@ -115,6 +187,78 @@ function RewriteCenter() {
 
   useEffect(() => {
     void loadGeneratedArticleOptions()
+  }, [])
+
+  useEffect(() => {
+    const rewriteFromGeneratedArticle = getRewriteFromGeneratedArticle()
+    const editingDraft = getEditingDraft()
+
+    if (rewriteFromGeneratedArticle) {
+      const importedKeywords = [
+        ...rewriteFromGeneratedArticle.primary_keywords,
+        ...rewriteFromGeneratedArticle.secondary_keywords,
+        ...rewriteFromGeneratedArticle.semantic_keywords,
+        ...rewriteFromGeneratedArticle.long_tail_keywords,
+      ].filter(Boolean)
+      const importedArticle = buildTemporarySelectedArticle(rewriteFromGeneratedArticle, [...new Set(importedKeywords)])
+
+      setActiveTab('optimize')
+      setSelectedOptimizeArticle(importedArticle)
+      setSelectedRepurposeArticle(null)
+      setOptimizeForm((current) => ({
+        ...current,
+        articleSearch: rewriteFromGeneratedArticle.title,
+        originalContent: rewriteFromGeneratedArticle.content,
+        seoKeywords: importedKeywords.join(', '),
+      }))
+      setResult(buildRewriteResultFromSourceArticle(importedArticle))
+      setSaveStatus('已恢复')
+      setToast({ type: 'success', message: '已带入 AI文章生成中的当前文章。' })
+      return
+    }
+
+    if (editingDraft?.route !== 'rewrite-center') {
+      return
+    }
+
+    const detail = editingDraft.draft
+    const settingsSnapshot = isRecord(detail.settingsSnapshot) ? detail.settingsSnapshot : {}
+    const mode = settingsSnapshot.mode === 'repurpose' ? 'repurpose' : 'optimize'
+
+    setActiveTab(mode)
+    setResult(restoreRewriteResult(detail))
+    setSaveStatus('已恢复')
+    setToast({ type: 'success', message: '已恢复任务中心中的改写草稿，可继续编辑。' })
+
+    if (mode === 'optimize') {
+      setOptimizeForm((current) => ({
+        ...current,
+        articleSearch: typeof settingsSnapshot.sourceArticleTitle === 'string' ? settingsSnapshot.sourceArticleTitle : current.articleSearch,
+        originalContent: detail.fullText || current.originalContent,
+        requestDescription:
+          isRecord(settingsSnapshot.optimizeForm) && typeof settingsSnapshot.optimizeForm.requestDescription === 'string'
+            ? settingsSnapshot.optimizeForm.requestDescription
+            : current.requestDescription,
+        seoKeywords:
+          isRecord(detail.contentSnapshot) && Array.isArray(detail.contentSnapshot.primaryKeywords)
+            ? detail.contentSnapshot.primaryKeywords.join(', ')
+            : current.seoKeywords,
+      }))
+    } else {
+      setRepurposeForm((current) => ({
+        ...current,
+        articleSearch: typeof settingsSnapshot.sourceArticleTitle === 'string' ? settingsSnapshot.sourceArticleTitle : current.articleSearch,
+        originalContent: detail.fullText || current.originalContent,
+        requestDescription:
+          isRecord(settingsSnapshot.repurposeForm) && typeof settingsSnapshot.repurposeForm.requestDescription === 'string'
+            ? settingsSnapshot.repurposeForm.requestDescription
+            : current.requestDescription,
+        keepKeywords:
+          isRecord(detail.contentSnapshot) && Array.isArray(detail.contentSnapshot.primaryKeywords)
+            ? detail.contentSnapshot.primaryKeywords.join(', ')
+            : current.keepKeywords,
+      }))
+    }
   }, [])
 
   const updateOptimizeField = <K extends keyof OptimizeForm>(key: K, value: OptimizeForm[K]) => {
@@ -345,6 +489,7 @@ function RewriteCenter() {
                         setSelectedOptimizeArticle(article)
                         updateOptimizeField('articleSearch', article.title)
                         updateOptimizeField('originalContent', article.fullText)
+                        setResult(buildRewriteResultFromSourceArticle(article))
                       }}
                     >
                       <div>
@@ -493,6 +638,7 @@ function RewriteCenter() {
                         setSelectedRepurposeArticle(article)
                         updateRepurposeField('articleSearch', article.title)
                         updateRepurposeField('originalContent', article.fullText)
+                        setResult(buildRewriteResultFromSourceArticle(article))
                       }}
                     >
                       <div>
