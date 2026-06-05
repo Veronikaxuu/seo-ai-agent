@@ -2,7 +2,11 @@
 import cors from 'cors'
 import dotenv from 'dotenv'
 import express from 'express'
-import { getDeepSeekConfig } from './deepseekClient.js'
+import {
+  generateArticleWithDeepSeek,
+  getDeepSeekConfig,
+  getMockArticleResponse,
+} from './deepseekClient.js'
 
 dotenv.config()
 
@@ -30,24 +34,34 @@ app.get('/api/ai-config-check', (_request, response) => {
   })
 })
 
-app.post('/api/generate-article', (request, response) => {
+app.post('/api/generate-article', async (request, response) => {
   const aiConfig = getDeepSeekConfig()
+  const shouldUseMock = request.body?.useMock === true
 
-  response.json({
-    title: 'AI生成文章测试标题',
-    seoTitle: 'AI生成文章测试标题',
-    metaDescription: '这是一段 AI 生成的 Meta Description 测试内容。',
-    content: '这是一段来自本地 AI 服务的 mock 文章内容。',
-    primaryKeywords: ['测试关键词'],
-    secondaryKeywords: ['SEO内容'],
-    longTailKeywords: ['如何生成SEO文章'],
-    semanticKeywords: ['内容生成', '官网SEO'],
-    score: 86,
-    providerReady: aiConfig.hasApiKey,
-    requestEcho: {
-      hasBody: Boolean(request.body && Object.keys(request.body).length > 0),
-    },
-  })
+  if (shouldUseMock) {
+    response.json(getMockArticleResponse())
+    return
+  }
+
+  if (!aiConfig.hasApiKey) {
+    response.status(500).json({
+      status: 500,
+      message: 'Missing DEEPSEEK_API_KEY environment variable.',
+    })
+    return
+  }
+
+  try {
+    const article = await generateArticleWithDeepSeek(request.body)
+
+    response.json(article)
+  } catch (error) {
+    response.status(error.status || 500).json({
+      status: error.status || 500,
+      message: error.message || 'Failed to generate article from DeepSeek.',
+      rawPreview: error.rawPreview || undefined,
+    })
+  }
 })
 
 app.listen(port, () => {
