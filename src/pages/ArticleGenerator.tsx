@@ -6,8 +6,6 @@ import {
   articleStyleOptions,
   articleTypeOptions,
   channelOptions,
-  defaultArticlePreview,
-  generatedArticlePreview,
   keywordRecommendationTags,
   knowledgeSourceOptions,
   objectTypeOptions,
@@ -63,16 +61,15 @@ type GeneratorForm = {
 }
 
 const initialForm: GeneratorForm = {
-  taskTitle: '玻尿酸保湿精华液产品介绍',
+  taskTitle: '',
   selectedSources: [],
   objectType: '产品',
-  objectName: '玻尿酸保湿精华液',
-  articleTopic: '玻尿酸保湿精华液产品介绍',
-  audience: '关注补水修护的敏感肌用户，以及需要构建官网内容的内容运营人员',
-  contentBrief:
-    '围绕玻尿酸保湿精华液，介绍它适合敏感肌和秋冬干燥肌使用，突出温和补水、修护屏障和日常护理场景。',
-  painPoints: '官网只有详情页，没有可检索、可承接转化的内容文章',
-  sellingPoints: '高保湿、温和配方、轻薄肤感、可与修护流程配合使用',
+  objectName: '',
+  articleTopic: '',
+  audience: '',
+  contentBrief: '',
+  painPoints: '',
+  sellingPoints: '',
   purpose: 'SEO获客',
   channel: '企业官网',
   articleType: '产品介绍',
@@ -85,16 +82,26 @@ const initialForm: GeneratorForm = {
   includeConclusion: true,
   includeCta: true,
   style: '专业可信',
-  primaryKeyword: '玻尿酸保湿精华液',
-  secondaryKeywords: '敏感肌补水精华, 保湿精华液推荐',
-  semanticKeywords: '补水修护, 玻尿酸精华功效, 精华液使用方法',
-  longTailKeywords: '玻尿酸保湿精华液适合敏感肌吗, 秋冬补水精华怎么选',
+  primaryKeyword: '',
+  secondaryKeywords: '',
+  semanticKeywords: '',
+  longTailKeywords: '',
   semanticMode: 'auto',
   longTailMode: 'auto',
 }
 
-const articlePreviewLead =
-  '本文基于企业官网资料、产品介绍文档与行业内容进行 mock 生成，用于模拟官网 SEO 文章的结构与表达方式。'
+const emptyArticlePreview: ArticlePreviewData = {
+  seoScore: 0,
+  seoState: '',
+  seoSummary: '',
+  titleTag: '',
+  metaDescription: '',
+  wordCount: '',
+  sections: [],
+  cta: '',
+}
+
+const articlePreviewLead = 'AI 已根据当前知识来源和内容 Brief 生成文章初稿，可继续优化 SEO 信息或进入智能改写。'
 
 type ToastState = {
   type: 'success' | 'error'
@@ -123,7 +130,7 @@ function buildArticleSections(content: string): ArticlePreviewData['sections'] {
     .filter(Boolean)
 
   if (blocks.length === 0) {
-    return generatedArticlePreview.sections
+    return []
   }
 
   const sections: ArticlePreviewData['sections'] = []
@@ -159,7 +166,7 @@ function buildArticleSections(content: string): ArticlePreviewData['sections'] {
     }
   })
 
-  return sections.length > 0 ? sections : generatedArticlePreview.sections
+  return sections
 }
 
 function buildArticlePreviewFromResponse(response: GenerateArticleResponse, includeCta: boolean): ArticlePreviewData {
@@ -195,11 +202,11 @@ function mergeGeneratorForm(candidate: unknown): GeneratorForm {
 
 function mergeArticlePreview(candidate: unknown): ArticlePreviewData {
   if (!isRecord(candidate)) {
-    return defaultArticlePreview
+    return emptyArticlePreview
   }
 
   return {
-    ...defaultArticlePreview,
+    ...emptyArticlePreview,
     ...candidate,
   } as ArticlePreviewData
 }
@@ -265,7 +272,7 @@ function buildWorkspaceStatePayload(params: {
 
 function ArticleGenerator() {
   const [form, setForm] = useState<GeneratorForm>(initialForm)
-  const [articlePreview, setArticlePreview] = useState<ArticlePreviewData>(defaultArticlePreview)
+  const [articlePreview, setArticlePreview] = useState<ArticlePreviewData>(emptyArticlePreview)
   const [saveStatus, setSaveStatus] = useState('已保存')
   const [toast, setToast] = useState<ToastState | null>(null)
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false)
@@ -287,10 +294,15 @@ function ArticleGenerator() {
 
   const linkedSourceCount = form.selectedSources.length
   const generatedTitle =
-    generatedResult?.title || (form.titleMode === '手动输入' && form.manualTitle ? form.manualTitle : form.taskTitle)
+    generatedResult?.title || (form.titleMode === '手动输入' && form.manualTitle ? form.manualTitle : form.taskTitle || '')
   const previewLeadText = generatedResult?.summary || articlePreviewLead
   const titleLength = articlePreview.titleTag.length
   const metaLength = articlePreview.metaDescription.length
+  const hasGeneratedArticleContent =
+    generatedResult !== null ||
+    articlePreview.sections.length > 0 ||
+    Boolean(articlePreview.titleTag.trim()) ||
+    Boolean(articlePreview.metaDescription.trim())
   const primaryKeywords = useMemo(
     () => (generatedResult?.primaryKeywords.length ? generatedResult.primaryKeywords : splitKeywords(form.primaryKeyword)),
     [form.primaryKeyword, generatedResult?.primaryKeywords],
@@ -398,7 +410,7 @@ function ArticleGenerator() {
   const hasWorkspaceChanges = useMemo(() => {
     return (
       JSON.stringify(form) !== JSON.stringify(initialForm) ||
-      JSON.stringify(articlePreview) !== JSON.stringify(defaultArticlePreview) ||
+      JSON.stringify(articlePreview) !== JSON.stringify(emptyArticlePreview) ||
       selectedFiles.length > 0 ||
       generatedResult !== null ||
       generatedAt !== null
@@ -434,7 +446,7 @@ function ArticleGenerator() {
       const restoredForm = mergeGeneratorForm(editingTemplate.template.formSnapshot.fullForm)
 
       setForm(restoredForm)
-      setArticlePreview(defaultArticlePreview)
+      setArticlePreview(emptyArticlePreview)
       setTemplateName(editingTemplate.template.templateName)
       setSelectedFiles(getStringArrayValue(editingTemplate.template.formSnapshot.selectedFiles))
       setPainPointsExpanded(Boolean(restoredForm.painPoints))
@@ -540,7 +552,7 @@ function ArticleGenerator() {
     setIsWorkspacePersistenceEnabled(false)
     clearArticleGeneratorRecoveryState()
     setForm(initialForm)
-    setArticlePreview(defaultArticlePreview)
+    setArticlePreview(emptyArticlePreview)
     setTemplateName('保湿精华液产品介绍模板')
     setFileSearchQuery('')
     setSelectedFiles([])
@@ -663,6 +675,11 @@ function ArticleGenerator() {
   }
 
   const handleSaveDraft = async () => {
+    if (!hasGeneratedArticleContent) {
+      showToast('请先生成文章，再保存为草稿。', 'error')
+      return
+    }
+
     setActionLoadingKey('draft')
 
     try {
@@ -729,6 +746,11 @@ function ArticleGenerator() {
   }
 
   const handleFormalSave = async () => {
+    if (!hasGeneratedArticleContent) {
+      showToast('请先生成文章，再正式保存。', 'error')
+      return
+    }
+
     setActionLoadingKey('article')
 
     try {
@@ -763,6 +785,11 @@ function ArticleGenerator() {
   }
 
   const handleCopyFullText = async () => {
+    if (!hasGeneratedArticleContent) {
+      showToast('请先生成文章，再复制全文。', 'error')
+      return
+    }
+
     const fullText = [
       generatedTitle,
       ...articlePreview.sections.flatMap((section) => [section.heading, ...section.paragraphs]),
@@ -877,13 +904,18 @@ function ArticleGenerator() {
 
           <label className="field">
             <span>具体对象名称</span>
-            <input value={form.objectName} onChange={(event) => updateField('objectName', event.target.value)} />
+            <input
+              value={form.objectName}
+              placeholder="请输入产品、服务、品牌或主题名称"
+              onChange={(event) => updateField('objectName', event.target.value)}
+            />
           </label>
 
           <label className="field field--full">
             <span>文章主题</span>
             <input
               value={form.articleTopic}
+              placeholder="请输入本次希望生成的文章主题"
               onChange={(event) => {
                 updateField('articleTopic', event.target.value)
                 updateField('taskTitle', event.target.value)
@@ -893,7 +925,12 @@ function ArticleGenerator() {
 
           <label className="field field--full">
             <span>目标受众</span>
-            <textarea rows={3} value={form.audience} onChange={(event) => updateField('audience', event.target.value)} />
+            <textarea
+              rows={3}
+              value={form.audience}
+              placeholder="请输入文章面向的人群或业务对象"
+              onChange={(event) => updateField('audience', event.target.value)}
+            />
           </label>
 
           <label className="field field--full">
@@ -901,7 +938,7 @@ function ArticleGenerator() {
             <textarea
               rows={3}
               value={form.contentBrief}
-              placeholder="例如：围绕玻尿酸保湿精华液，介绍它适合敏感肌和秋冬干燥肌使用，突出温和补水、修护屏障和日常护理场景。"
+              placeholder="请输入本次内容希望达成的目标，例如获取搜索流量、产品转化、品牌教育"
               onChange={(event) => updateField('contentBrief', event.target.value)}
             />
             <small className="field__hint">
@@ -925,7 +962,7 @@ function ArticleGenerator() {
               <textarea
                 rows={3}
                 value={form.painPoints}
-                placeholder="例如：用户不知道如何选择适合敏感肌的补水精华；担心产品刺激；秋冬皮肤干燥起皮。"
+                placeholder="请输入目标用户当前面临的问题或疑虑"
                 onChange={(event) => updateField('painPoints', event.target.value)}
               />
             ) : null}
@@ -947,7 +984,7 @@ function ArticleGenerator() {
               <textarea
                 rows={3}
                 value={form.sellingPoints}
-                placeholder="例如：高保湿、温和配方、轻薄肤感、可与修护流程配合使用。"
+                placeholder="请输入产品或服务最需要突出的卖点"
                 onChange={(event) => updateField('sellingPoints', event.target.value)}
               />
             ) : null}
@@ -1026,7 +1063,11 @@ function ArticleGenerator() {
           {form.titleMode === '手动输入' ? (
             <label className="field field--full">
               <span>手动标题</span>
-              <input value={form.manualTitle} onChange={(event) => updateField('manualTitle', event.target.value)} />
+              <input
+                value={form.manualTitle}
+                placeholder="请输入希望直接使用的文章标题"
+                onChange={(event) => updateField('manualTitle', event.target.value)}
+              />
             </label>
           ) : null}
 
@@ -1087,7 +1128,7 @@ function ArticleGenerator() {
             <span>主关键词</span>
             <input
               value={form.primaryKeyword}
-              placeholder="关键词用逗号分隔，最多输入3个关键词"
+                placeholder="请输入 1-3 个主要 SEO 关键词"
               onChange={(event) => updateField('primaryKeyword', event.target.value)}
             />
           </label>
@@ -1096,7 +1137,7 @@ function ArticleGenerator() {
             <textarea
               rows={2}
               value={form.secondaryKeywords}
-              placeholder="关键词用逗号分隔，最多输入3个关键词"
+              placeholder="请输入补充关键词，可用逗号分隔"
               onChange={(event) => updateField('secondaryKeywords', event.target.value)}
             />
           </label>
@@ -1126,7 +1167,7 @@ function ArticleGenerator() {
               <textarea
                 rows={2}
                 value={form.semanticKeywords}
-                placeholder="请输入语义扩展词，用逗号分隔"
+                placeholder="请输入相关语义词，或留空由 AI 生成时补充"
                 onChange={(event) => updateField('semanticKeywords', event.target.value)}
               />
             )}
@@ -1157,7 +1198,7 @@ function ArticleGenerator() {
               <textarea
                 rows={2}
                 value={form.longTailKeywords}
-                placeholder="请输入长尾关键词，用逗号分隔"
+                placeholder="请输入长尾搜索词，或留空由 AI 生成时补充"
                 onChange={(event) => updateField('longTailKeywords', event.target.value)}
               />
             )}
@@ -1202,43 +1243,61 @@ function ArticleGenerator() {
 
       <SectionCard
         title="SEO 评分"
-        description={articlePreview.seoSummary}
-        aside={<span className="score-pill">{articlePreview.seoScore}% {generatedResult?.scoreLabel || '良好'}</span>}
+        description={hasGeneratedArticleContent ? articlePreview.seoSummary : '生成文章后将显示 SEO 评分、诊断摘要和优化建议。'}
+        aside={
+          hasGeneratedArticleContent ? (
+            <span className="score-pill">{articlePreview.seoScore}% {generatedResult?.scoreLabel || '良好'}</span>
+          ) : null
+        }
       >
-        <div className="seo-score-panel" />
+        {hasGeneratedArticleContent ? (
+          <div className="seo-score-panel" />
+        ) : (
+          <div className="task-center-empty">
+            <strong>待生成 SEO 信息</strong>
+            <p>请先生成文章，系统会基于当前结果展示评分、摘要和优化建议。</p>
+          </div>
+        )}
       </SectionCard>
 
       <SectionCard title="SEO 信息" description="编辑 Title Tag 和 Meta Description，模拟上线前优化流程。">
-        <div className="form-grid">
-          <label className="field field--full">
-            <div className="field__row">
-              <span>Title Tag</span>
-              <span>{titleLength}/60</span>
-            </div>
-            <input
-              value={articlePreview.titleTag}
-              onChange={(event) => setArticlePreview((current) => ({ ...current, titleTag: event.target.value }))}
-            />
-          </label>
-          <label className="field field--full">
-            <div className="field__row">
-              <span>Meta Description</span>
-              <span>{metaLength}/150</span>
-            </div>
-            <textarea
-              rows={3}
-              value={articlePreview.metaDescription}
-              onChange={(event) =>
-                setArticlePreview((current) => ({ ...current, metaDescription: event.target.value }))
-              }
-            />
-          </label>
-        </div>
+        {hasGeneratedArticleContent ? (
+          <div className="form-grid">
+            <label className="field field--full">
+              <div className="field__row">
+                <span>Title Tag</span>
+                <span>{titleLength}/60</span>
+              </div>
+              <input
+                value={articlePreview.titleTag}
+                onChange={(event) => setArticlePreview((current) => ({ ...current, titleTag: event.target.value }))}
+              />
+            </label>
+            <label className="field field--full">
+              <div className="field__row">
+                <span>Meta Description</span>
+                <span>{metaLength}/150</span>
+              </div>
+              <textarea
+                rows={3}
+                value={articlePreview.metaDescription}
+                onChange={(event) =>
+                  setArticlePreview((current) => ({ ...current, metaDescription: event.target.value }))
+                }
+              />
+            </label>
+          </div>
+        ) : (
+          <div className="task-center-empty">
+            <strong>待生成 SEO 信息</strong>
+            <p>请先在左侧填写内容参数并生成文章，生成后可在这里编辑 Title Tag 和 Meta Description。</p>
+          </div>
+        )}
       </SectionCard>
 
       <SectionCard
         title="文章预览"
-        description={`当前任务：${generatedTitle} · 预计字数 ${articlePreview.wordCount}`}
+        description={hasGeneratedArticleContent ? `当前任务：${generatedTitle} · 预计字数 ${articlePreview.wordCount}` : '待生成文章'}
         aside={
           <div className="inline-actions">
             <button
@@ -1263,30 +1322,39 @@ function ArticleGenerator() {
           </div>
         }
       >
-        <article className="article-preview">
-          <h1>{generatedTitle}</h1>
-          <p className="article-preview__lead">
-            {previewLeadText}
-          </p>
-          {articlePreview.sections.map((section) => (
-            <section key={section.heading} className="article-preview__section">
-              <h2>{section.heading}</h2>
-              {section.paragraphs.map((paragraph) => (
-                <p key={paragraph}>{paragraph}</p>
+        {hasGeneratedArticleContent ? (
+          <>
+            <article className="article-preview">
+              <h1>{generatedTitle}</h1>
+              <p className="article-preview__lead">
+                {previewLeadText}
+              </p>
+              {articlePreview.sections.map((section) => (
+                <section key={section.heading} className="article-preview__section">
+                  <h2>{section.heading}</h2>
+                  {section.paragraphs.map((paragraph) => (
+                    <p key={paragraph}>{paragraph}</p>
+                  ))}
+                </section>
               ))}
-            </section>
-          ))}
-          <div className="article-preview__cta">
-            <strong>CTA</strong>
-            <p>{articlePreview.cta}</p>
-          </div>
-        </article>
+              <div className="article-preview__cta">
+                <strong>CTA</strong>
+                <p>{articlePreview.cta}</p>
+              </div>
+            </article>
 
-        <div className="preview-toolbar">
-          <button type="button" className="button button--secondary button--small" onClick={handleCopyFullText}>
-            复制全文
-          </button>
-        </div>
+            <div className="preview-toolbar">
+              <button type="button" className="button button--secondary button--small" onClick={handleCopyFullText}>
+                复制全文
+              </button>
+            </div>
+          </>
+        ) : (
+          <div className="task-center-empty">
+            <strong>待生成文章</strong>
+            <p>请先在左侧选择知识来源并填写内容 Brief，点击「生成文章」后，AI 生成结果将在这里展示。</p>
+          </div>
+        )}
       </SectionCard>
     </div>
   )
@@ -1294,8 +1362,8 @@ function ArticleGenerator() {
   return (
     <>
       <WorkspaceLayout
-        title={form.taskTitle}
-        subtitle="工作台模式：左侧配置文章参数与知识来源，右侧实时查看 mock 生成结果。"
+        title={form.taskTitle || 'AI文章生成'}
+        subtitle="工作台模式：左侧配置文章参数与知识来源，右侧展示当前生成结果与后续可编辑信息。"
         statusLabel={saveStatus}
         onBackClick={handleBackClick}
         pageHeader={{

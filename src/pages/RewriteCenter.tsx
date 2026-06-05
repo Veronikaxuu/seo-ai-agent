@@ -5,9 +5,7 @@ import WorkspaceLayout from '../components/WorkspaceLayout'
 import {
   articleStyleOptions,
   optimizeGoalOptions,
-  optimizedRewriteResult,
   repurposeChannelOptions,
-  repurposedRewriteResult,
   repurposeOutputOptions,
   repurposeToneOptions,
   rewriteStrengthOptions,
@@ -21,7 +19,14 @@ import {
   type ArticleDraftDetail,
   type GeneratedArticleListItem,
 } from '../lib/articleGeneration'
-import { getEditingDraft, getRewriteFromGeneratedArticle, type RewriteFromGeneratedArticlePayload } from '../lib/articleWorkspace'
+import {
+  clearRewriteCenterRecoveryState,
+  getEditingDraft,
+  getRewriteFromGeneratedArticle,
+  getRewriteWorkspace,
+  saveRewriteWorkspace,
+  type RewriteFromGeneratedArticlePayload,
+} from '../lib/articleWorkspace'
 
 type RewriteTab = 'optimize' | 'repurpose'
 
@@ -49,13 +54,12 @@ type RepurposeForm = {
 
 const initialOptimizeForm: OptimizeForm = {
   articleSearch: '',
-  originalContent:
-    '当前文章已经具备基本结构，但标题转化感不足，长尾关键词覆盖偏少，且正文部分还可以进一步增强问题导向。',
+  originalContent: '',
   requestDescription: '',
   goals: ['提升专业度', '增强 SEO 关键词覆盖', '优化标题和摘要'],
   strength: '中度',
   style: '专业可信',
-  seoKeywords: '玻尿酸保湿精华液, 敏感肌补水精华, 保湿精华液推荐',
+  seoKeywords: '',
   wordAdjust: '保持',
 }
 
@@ -63,17 +67,22 @@ const initialRepurposeForm: RepurposeForm = {
   articleSearch: '',
   originalContent: '',
   requestDescription: '',
-  channel: '公众号',
-  output: '长文',
-  audience: '关注护肤、希望快速理解产品价值的泛用户',
+  channel: '',
+  output: '',
+  audience: '',
   tone: '专业',
-  keepKeywords: '玻尿酸保湿精华液, 敏感肌, 补水修护',
+  keepKeywords: '',
 }
 
 type ToastState = {
   type: 'success' | 'error'
   message: string
 }
+
+type RewriteSourceArticle = Pick<
+  GeneratedArticleListItem,
+  'title' | 'articleType' | 'keywords' | 'savedAt' | 'titleTag' | 'metaDescription' | 'summary' | 'previewBody' | 'fullText'
+>
 
 function splitKeywords(value: string): string[] {
   return value
@@ -88,6 +97,35 @@ function buildRewriteFullText(result: RewriteResult): string {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+function mergeOptimizeForm(candidate: unknown): OptimizeForm {
+  if (!isRecord(candidate)) {
+    return initialOptimizeForm
+  }
+
+  return {
+    ...initialOptimizeForm,
+    ...candidate,
+  } as OptimizeForm
+}
+
+function mergeRepurposeForm(candidate: unknown): RepurposeForm {
+  if (!isRecord(candidate)) {
+    return initialRepurposeForm
+  }
+
+  return {
+    ...initialRepurposeForm,
+    ...candidate,
+  } as RepurposeForm
+}
+
+function buildRewritePreviewBody(content: string): string[] {
+  return content
+    .split(/\n{2,}/)
+    .map((block) => block.trim())
+    .filter(Boolean)
 }
 
 function restoreRewriteResult(detail: ArticleDraftDetail): RewriteResult {
@@ -107,22 +145,11 @@ function restoreRewriteResult(detail: ArticleDraftDetail): RewriteResult {
   }
 }
 
-type RewriteSourceArticle = Pick<
-  GeneratedArticleListItem,
-  'title' | 'articleType' | 'keywords' | 'savedAt' | 'titleTag' | 'metaDescription' | 'summary' | 'previewBody' | 'fullText'
->
-
-function buildRewritePreviewBody(content: string): string[] {
-  return content
-    .split(/\n{2,}/)
-    .map((block) => block.trim())
-    .filter(Boolean)
-}
-
 function buildRewriteResultFromSourceArticle(article: RewriteSourceArticle): RewriteResult {
   const previewBody = article.previewBody.length > 0 ? article.previewBody : buildRewritePreviewBody(article.fullText)
   const normalizedBody = previewBody.filter((paragraph) => paragraph !== article.title)
-  const keywordTips = article.keywords.length > 0 ? article.keywords.slice(0, 4) : splitKeywords(article.metaDescription).slice(0, 4)
+  const keywordTips =
+    article.keywords.length > 0 ? article.keywords.slice(0, 4) : splitKeywords(article.metaDescription).slice(0, 4)
 
   return {
     title: article.title,
@@ -131,8 +158,66 @@ function buildRewriteResultFromSourceArticle(article: RewriteSourceArticle): Rew
     keywordTips,
     channelAdvice: [
       `当前文章类型：${article.articleType || '未分类'}`,
-      '已带入 AI文章生成中的当前文章',
-      '如需切换其他历史文章，可在左侧重新搜索并选择',
+      '已带入当前待改写内容，可继续优化或切换其他文章',
+      '如需改成其他渠道版本，可切换到内容再利用',
+    ],
+  }
+}
+
+function buildOptimizeResult(params: {
+  sourceTitle: string
+  articleType: string
+  originalContent: string
+  goals: string[]
+  requestDescription: string
+  keywords: string[]
+}): RewriteResult {
+  const contentBlocks = buildRewritePreviewBody(params.originalContent)
+  const contentSummary = contentBlocks[0] || '已基于当前原文内容生成优化版结果，可继续保存或再做细化调整。'
+  const goalSummary = params.goals.length > 0 ? params.goals.join('、') : '提升表达质量'
+
+  return {
+    title: params.sourceTitle ? `${params.sourceTitle}优化版` : '内容优化结果',
+    summary: `已围绕${goalSummary}完成本轮优化，保留原文核心信息并增强可读性与搜索友好度。`,
+    body: [
+      `本次内容优化以「${params.articleType || '文章内容'}」为基础，优先整理了标题表达、段落结构和核心信息顺序。`,
+      params.requestDescription || `已结合原文内容补强与「${goalSummary}」相关的表达重点，使文章更适合继续发布或进入下一步改写。`,
+      contentSummary,
+    ],
+    keywordTips:
+      params.keywords.length > 0 ? params.keywords.slice(0, 4) : ['已保留核心信息', '可继续补充 SEO 关键词', '建议复查标题与摘要'],
+    channelAdvice: ['适合继续保存为改写草稿', '可作为官网优化版本继续完善', '如需多渠道分发，可切换到内容再利用'],
+  }
+}
+
+function buildRepurposeResult(params: {
+  sourceTitle: string
+  articleType: string
+  originalContent: string
+  channel: string
+  output: string
+  requestDescription: string
+  keywords: string[]
+}): RewriteResult {
+  const contentBlocks = buildRewritePreviewBody(params.originalContent)
+  const contentSummary = contentBlocks[0] || '已基于当前原文内容生成再利用版本，可继续保存或导出。'
+  const normalizedChannel = params.channel || '目标渠道'
+  const normalizedOutput = params.output || '目标形式'
+
+  return {
+    title: params.sourceTitle ? `${params.sourceTitle}·${normalizedChannel}${normalizedOutput}版` : '内容再利用结果',
+    summary: `已根据${normalizedChannel}的表达方式生成${normalizedOutput}版本，保留原文重点并调整为更适合目标场景的表达。`,
+    body: [
+      `本次内容再利用基于「${params.articleType || '原始文章'}」进行重组，优先适配 ${normalizedChannel} 的阅读节奏与信息结构。`,
+      params.requestDescription || `已将原文重点整理为更适合 ${normalizedOutput} 输出的表达方式，方便继续扩展为正式内容。`,
+      contentSummary,
+    ],
+    keywordTips:
+      params.keywords.length > 0 ? params.keywords.slice(0, 4) : ['建议保留品牌关键词', '可继续补充场景化表达', '如需发布请再检查标题语气'],
+    channelAdvice: [
+      `当前目标渠道：${normalizedChannel}`,
+      `当前输出形式：${normalizedOutput}`,
+      '如需切换其他文章或渠道，可在左侧重新选择并生成',
     ],
   }
 }
@@ -156,6 +241,14 @@ function buildTemporarySelectedArticle(
   }
 }
 
+function getPersistedSourceArticleId(article: GeneratedArticleListItem | null): string | null {
+  if (!article) {
+    return null
+  }
+
+  return article.id.startsWith('from-generator-') ? null : article.id
+}
+
 function RewriteCenter() {
   const [activeTab, setActiveTab] = useState<RewriteTab>('optimize')
   const [optimizeForm, setOptimizeForm] = useState<OptimizeForm>(initialOptimizeForm)
@@ -166,10 +259,25 @@ function RewriteCenter() {
   const [isRepurposeSearchActive, setIsRepurposeSearchActive] = useState(false)
   const [saveStatus, setSaveStatus] = useState('已保存')
   const [toast, setToast] = useState<ToastState | null>(null)
-  const [result, setResult] = useState<RewriteResult>(optimizedRewriteResult)
+  const [result, setResult] = useState<RewriteResult | null>(null)
   const [articles, setArticles] = useState<GeneratedArticleListItem[]>([])
   const [isLoadingArticles, setIsLoadingArticles] = useState(true)
   const [actionLoadingKey, setActionLoadingKey] = useState<string | null>(null)
+  const [isBackConfirmOpen, setIsBackConfirmOpen] = useState(false)
+  const [hasRestoredWorkspace, setHasRestoredWorkspace] = useState(false)
+  const [isWorkspacePersistenceEnabled, setIsWorkspacePersistenceEnabled] = useState(true)
+
+  const hasRewriteResult = result !== null
+  const hasWorkspaceChanges = useMemo(() => {
+    return (
+      activeTab !== 'optimize' ||
+      JSON.stringify(optimizeForm) !== JSON.stringify(initialOptimizeForm) ||
+      JSON.stringify(repurposeForm) !== JSON.stringify(initialRepurposeForm) ||
+      selectedOptimizeArticle !== null ||
+      selectedRepurposeArticle !== null ||
+      result !== null
+    )
+  }, [activeTab, optimizeForm, repurposeForm, result, selectedOptimizeArticle, selectedRepurposeArticle])
 
   const loadGeneratedArticleOptions = async () => {
     setIsLoadingArticles(true)
@@ -192,6 +300,7 @@ function RewriteCenter() {
   useEffect(() => {
     const rewriteFromGeneratedArticle = getRewriteFromGeneratedArticle()
     const editingDraft = getEditingDraft()
+    const savedWorkspace = getRewriteWorkspace()
 
     if (rewriteFromGeneratedArticle) {
       const importedKeywords = [
@@ -213,53 +322,97 @@ function RewriteCenter() {
       }))
       setResult(buildRewriteResultFromSourceArticle(importedArticle))
       setSaveStatus('已恢复')
+      setHasRestoredWorkspace(true)
       setToast({ type: 'success', message: '已带入 AI文章生成中的当前文章。' })
       return
     }
 
-    if (editingDraft?.route !== 'rewrite-center') {
+    if (editingDraft?.route === 'rewrite-center') {
+      const detail = editingDraft.draft
+      const settingsSnapshot = isRecord(detail.settingsSnapshot) ? detail.settingsSnapshot : {}
+      const mode = settingsSnapshot.mode === 'repurpose' ? 'repurpose' : 'optimize'
+
+      setActiveTab(mode)
+      setResult(restoreRewriteResult(detail))
+      setSaveStatus('已恢复')
+      setHasRestoredWorkspace(true)
+      setToast({ type: 'success', message: '已恢复任务中心中的改写草稿，可继续编辑。' })
+
+      if (mode === 'optimize') {
+        setOptimizeForm((current) => ({
+          ...current,
+          articleSearch:
+            typeof settingsSnapshot.sourceArticleTitle === 'string' ? settingsSnapshot.sourceArticleTitle : current.articleSearch,
+          originalContent: detail.fullText || current.originalContent,
+          requestDescription:
+            isRecord(settingsSnapshot.optimizeForm) && typeof settingsSnapshot.optimizeForm.requestDescription === 'string'
+              ? settingsSnapshot.optimizeForm.requestDescription
+              : current.requestDescription,
+          seoKeywords:
+            isRecord(detail.contentSnapshot) && Array.isArray(detail.contentSnapshot.primaryKeywords)
+              ? detail.contentSnapshot.primaryKeywords.join(', ')
+              : current.seoKeywords,
+        }))
+      } else {
+        setRepurposeForm((current) => ({
+          ...current,
+          articleSearch:
+            typeof settingsSnapshot.sourceArticleTitle === 'string' ? settingsSnapshot.sourceArticleTitle : current.articleSearch,
+          originalContent: detail.fullText || current.originalContent,
+          requestDescription:
+            isRecord(settingsSnapshot.repurposeForm) && typeof settingsSnapshot.repurposeForm.requestDescription === 'string'
+              ? settingsSnapshot.repurposeForm.requestDescription
+              : current.requestDescription,
+          keepKeywords:
+            isRecord(detail.contentSnapshot) && Array.isArray(detail.contentSnapshot.primaryKeywords)
+              ? detail.contentSnapshot.primaryKeywords.join(', ')
+              : current.keepKeywords,
+        }))
+      }
       return
     }
 
-    const detail = editingDraft.draft
-    const settingsSnapshot = isRecord(detail.settingsSnapshot) ? detail.settingsSnapshot : {}
-    const mode = settingsSnapshot.mode === 'repurpose' ? 'repurpose' : 'optimize'
-
-    setActiveTab(mode)
-    setResult(restoreRewriteResult(detail))
-    setSaveStatus('已恢复')
-    setToast({ type: 'success', message: '已恢复任务中心中的改写草稿，可继续编辑。' })
-
-    if (mode === 'optimize') {
-      setOptimizeForm((current) => ({
-        ...current,
-        articleSearch: typeof settingsSnapshot.sourceArticleTitle === 'string' ? settingsSnapshot.sourceArticleTitle : current.articleSearch,
-        originalContent: detail.fullText || current.originalContent,
-        requestDescription:
-          isRecord(settingsSnapshot.optimizeForm) && typeof settingsSnapshot.optimizeForm.requestDescription === 'string'
-            ? settingsSnapshot.optimizeForm.requestDescription
-            : current.requestDescription,
-        seoKeywords:
-          isRecord(detail.contentSnapshot) && Array.isArray(detail.contentSnapshot.primaryKeywords)
-            ? detail.contentSnapshot.primaryKeywords.join(', ')
-            : current.seoKeywords,
-      }))
-    } else {
-      setRepurposeForm((current) => ({
-        ...current,
-        articleSearch: typeof settingsSnapshot.sourceArticleTitle === 'string' ? settingsSnapshot.sourceArticleTitle : current.articleSearch,
-        originalContent: detail.fullText || current.originalContent,
-        requestDescription:
-          isRecord(settingsSnapshot.repurposeForm) && typeof settingsSnapshot.repurposeForm.requestDescription === 'string'
-            ? settingsSnapshot.repurposeForm.requestDescription
-            : current.requestDescription,
-        keepKeywords:
-          isRecord(detail.contentSnapshot) && Array.isArray(detail.contentSnapshot.primaryKeywords)
-            ? detail.contentSnapshot.primaryKeywords.join(', ')
-            : current.keepKeywords,
-      }))
+    if (savedWorkspace) {
+      setActiveTab(savedWorkspace.activeTab === 'repurpose' ? 'repurpose' : 'optimize')
+      setOptimizeForm(mergeOptimizeForm(savedWorkspace.optimizeForm))
+      setRepurposeForm(mergeRepurposeForm(savedWorkspace.repurposeForm))
+      setSelectedOptimizeArticle(savedWorkspace.selectedOptimizeArticle ?? null)
+      setSelectedRepurposeArticle(savedWorkspace.selectedRepurposeArticle ?? null)
+      setResult(savedWorkspace.result ?? null)
+      setSaveStatus('已恢复')
+      setHasRestoredWorkspace(true)
+      setToast({ type: 'success', message: '已恢复上次保留的改写内容。' })
     }
   }, [])
+
+  useEffect(() => {
+    if (!isWorkspacePersistenceEnabled) {
+      return
+    }
+
+    if (!hasRestoredWorkspace && !hasWorkspaceChanges) {
+      return
+    }
+
+    saveRewriteWorkspace({
+      activeTab,
+      optimizeForm,
+      repurposeForm,
+      selectedOptimizeArticle,
+      selectedRepurposeArticle,
+      result,
+    })
+  }, [
+    activeTab,
+    hasRestoredWorkspace,
+    hasWorkspaceChanges,
+    isWorkspacePersistenceEnabled,
+    optimizeForm,
+    repurposeForm,
+    result,
+    selectedOptimizeArticle,
+    selectedRepurposeArticle,
+  ])
 
   const updateOptimizeField = <K extends keyof OptimizeForm>(key: K, value: OptimizeForm[K]) => {
     setSaveStatus('编辑中')
@@ -286,26 +439,69 @@ function RewriteCenter() {
     setToast(null)
     setOptimizeForm((current) => ({
       ...current,
-      goals: current.goals.includes(goal)
-        ? current.goals.filter((item) => item !== goal)
-        : [...current.goals, goal],
+      goals: current.goals.includes(goal) ? current.goals.filter((item) => item !== goal) : [...current.goals, goal],
     }))
   }
 
   const handleOptimize = () => {
-    setResult(optimizedRewriteResult)
+    const sourceTitle = selectedOptimizeArticle?.title || optimizeForm.articleSearch || '当前文章'
+    const articleType = selectedOptimizeArticle?.articleType || '内容优化'
+    const originalContent = optimizeForm.originalContent.trim()
+    const keywords = splitKeywords(optimizeForm.seoKeywords)
+
+    if (!originalContent) {
+      setToast({ type: 'error', message: '请先选择文章或粘贴原文内容，再开始优化。' })
+      return
+    }
+
+    setResult(
+      buildOptimizeResult({
+        sourceTitle,
+        articleType,
+        originalContent,
+        goals: optimizeForm.goals,
+        requestDescription: optimizeForm.requestDescription,
+        keywords,
+      }),
+    )
     setSaveStatus('已保存')
     setToast({ type: 'success', message: '优化结果已生成' })
   }
 
   const handleRepurpose = () => {
-    setResult(repurposedRewriteResult)
+    const sourceTitle = selectedRepurposeArticle?.title || repurposeForm.articleSearch || '当前文章'
+    const articleType = selectedRepurposeArticle?.articleType || '内容再利用'
+    const originalContent = repurposeForm.originalContent.trim()
+    const keywords = splitKeywords(repurposeForm.keepKeywords)
+
+    if (!originalContent) {
+      setToast({ type: 'error', message: '请先选择文章或粘贴原文内容，再生成再利用内容。' })
+      return
+    }
+
+    setResult(
+      buildRepurposeResult({
+        sourceTitle,
+        articleType,
+        originalContent,
+        channel: repurposeForm.channel,
+        output: repurposeForm.output,
+        requestDescription: repurposeForm.requestDescription,
+        keywords,
+      }),
+    )
     setSaveStatus('已保存')
     setToast({ type: 'success', message: '再利用内容已生成' })
   }
 
   const handleSaveDraft = async () => {
+    if (!result) {
+      setToast({ type: 'error', message: '请先生成改写结果，再保存草稿。' })
+      return
+    }
+
     const sourceArticle = activeTab === 'optimize' ? selectedOptimizeArticle : selectedRepurposeArticle
+    const sourceArticleId = getPersistedSourceArticleId(sourceArticle)
     const articleType =
       activeTab === 'optimize' ? sourceArticle?.articleType ?? '内容优化' : repurposeForm.channel || repurposeForm.output || '内容再利用'
     const seoKeywords = activeTab === 'optimize' ? splitKeywords(optimizeForm.seoKeywords) : splitKeywords(repurposeForm.keepKeywords)
@@ -317,7 +513,7 @@ function RewriteCenter() {
         title: result.title,
         articleType,
         draftType: 'rewrite_draft',
-        sourceGeneratedArticleId: sourceArticle?.id ?? null,
+        sourceGeneratedArticleId: sourceArticleId,
         titleTag: result.title,
         metaDescription: result.summary,
         summary: result.summary,
@@ -328,12 +524,12 @@ function RewriteCenter() {
           mode: activeTab,
           optimizeForm,
           repurposeForm,
-          sourceArticleId: sourceArticle?.id ?? null,
+          sourceArticleId,
           sourceArticleTitle: sourceArticle?.title ?? null,
         },
         contentSnapshot: {
           mode: activeTab,
-          sourceArticleId: sourceArticle?.id ?? null,
+          sourceArticleId,
           sourceArticleTitle: sourceArticle?.title ?? null,
           sourceArticleType: sourceArticle?.articleType ?? null,
           sourceTitleTag: sourceArticle?.titleTag ?? null,
@@ -355,7 +551,13 @@ function RewriteCenter() {
   }
 
   const handleFormalSave = async () => {
+    if (!result) {
+      setToast({ type: 'error', message: '请先生成改写结果，再正式保存。' })
+      return
+    }
+
     const sourceArticle = activeTab === 'optimize' ? selectedOptimizeArticle : selectedRepurposeArticle
+    const sourceArticleId = getPersistedSourceArticleId(sourceArticle)
     const articleType =
       activeTab === 'optimize' ? sourceArticle?.articleType ?? '内容优化' : repurposeForm.channel || repurposeForm.output || '内容再利用'
     const keywords = activeTab === 'optimize' ? splitKeywords(optimizeForm.seoKeywords) : splitKeywords(repurposeForm.keepKeywords)
@@ -380,10 +582,10 @@ function RewriteCenter() {
         ],
         fullText: buildRewriteFullText(result),
         seoSummary: result.summary,
-        sourceArticleId: sourceArticle?.id ?? null,
+        sourceArticleId,
         contentSnapshot: {
           mode: activeTab,
-          sourceArticleId: sourceArticle?.id ?? null,
+          sourceArticleId,
           sourceArticleTitle: sourceArticle?.title ?? null,
           sourceArticleType: sourceArticle?.articleType ?? null,
           sourceKeywords: sourceArticle?.keywords ?? [],
@@ -404,6 +606,11 @@ function RewriteCenter() {
   }
 
   const handleCopyResult = async () => {
+    if (!result) {
+      setToast({ type: 'error', message: '请先生成改写结果，再复制内容。' })
+      return
+    }
+
     const copyText = result.body.join('\n\n')
 
     try {
@@ -440,6 +647,50 @@ function RewriteCenter() {
     }))
   }
 
+  const navigateAwayFromWorkspace = () => {
+    window.location.hash = 'dashboard'
+  }
+
+  const handleBackClick = () => {
+    if (hasWorkspaceChanges) {
+      setIsBackConfirmOpen(true)
+      return
+    }
+
+    navigateAwayFromWorkspace()
+  }
+
+  const handleKeepWorkspaceAndLeave = () => {
+    saveRewriteWorkspace({
+      activeTab,
+      optimizeForm,
+      repurposeForm,
+      selectedOptimizeArticle,
+      selectedRepurposeArticle,
+      result,
+    })
+    setIsBackConfirmOpen(false)
+    navigateAwayFromWorkspace()
+  }
+
+  const handleDiscardWorkspaceAndLeave = () => {
+    setIsWorkspacePersistenceEnabled(false)
+    clearRewriteCenterRecoveryState()
+    setActiveTab('optimize')
+    setOptimizeForm(initialOptimizeForm)
+    setRepurposeForm(initialRepurposeForm)
+    setSelectedOptimizeArticle(null)
+    setSelectedRepurposeArticle(null)
+    setIsOptimizeSearchActive(false)
+    setIsRepurposeSearchActive(false)
+    setResult(null)
+    setToast(null)
+    setSaveStatus('已保存')
+    setHasRestoredWorkspace(false)
+    setIsBackConfirmOpen(false)
+    navigateAwayFromWorkspace()
+  }
+
   const leftPanel = (
     <div className="workspace-stack">
       <div className="tab-switcher">
@@ -466,7 +717,7 @@ function RewriteCenter() {
               <span>搜索正式文章</span>
               <input
                 value={optimizeForm.articleSearch}
-                placeholder="输入文章标题，搜索已正式保存的 SEO 文章"
+                placeholder="请输入文章标题关键词，搜索已正式保存的文章"
                 onFocus={() => setIsOptimizeSearchActive(true)}
                 onChange={(event) => updateOptimizeField('articleSearch', event.target.value)}
               />
@@ -520,6 +771,7 @@ function RewriteCenter() {
                     setSelectedOptimizeArticle(null)
                     updateOptimizeField('articleSearch', '')
                     updateOptimizeField('originalContent', '')
+                    setResult(null)
                   }}
                 >
                   取消选择
@@ -530,7 +782,7 @@ function RewriteCenter() {
               <span>手动输入或粘贴文章内容</span>
               <textarea
                 rows={6}
-                placeholder="如果不选择系统文章，也可以直接粘贴需要优化的文章内容"
+                placeholder="请粘贴需要优化或再利用的原文内容"
                 value={optimizeForm.originalContent}
                 onChange={(event) => updateOptimizeField('originalContent', event.target.value)}
               />
@@ -541,7 +793,7 @@ function RewriteCenter() {
               <textarea
                 rows={4}
                 maxLength={200}
-                placeholder="例如：希望文章更偏官网转化，突出敏感肌适用人群和温和补水卖点，减少广告感，增加专业可信表达。"
+                placeholder="请描述本次希望如何改写，最多 200 字"
                 value={optimizeForm.requestDescription}
                 onChange={(event) => handleOptimizeRequestChange(event.target.value)}
               />
@@ -586,7 +838,7 @@ function RewriteCenter() {
               <span>SEO 优化关键词</span>
               <textarea
                 rows={3}
-                placeholder="请输入需要强化的关键词，多个关键词用逗号分隔"
+                placeholder="请输入希望保留或强化的关键词"
                 value={optimizeForm.seoKeywords}
                 onChange={(event) => updateOptimizeField('seoKeywords', event.target.value)}
               />
@@ -615,7 +867,7 @@ function RewriteCenter() {
               <span>搜索正式文章</span>
               <input
                 value={repurposeForm.articleSearch}
-                placeholder="输入文章标题，搜索已正式保存的 SEO 文章"
+                placeholder="请输入文章标题关键词，搜索已正式保存的文章"
                 onFocus={() => setIsRepurposeSearchActive(true)}
                 onChange={(event) => updateRepurposeField('articleSearch', event.target.value)}
               />
@@ -669,6 +921,7 @@ function RewriteCenter() {
                     setSelectedRepurposeArticle(null)
                     updateRepurposeField('articleSearch', '')
                     updateRepurposeField('originalContent', '')
+                    setResult(null)
                   }}
                 >
                   取消选择
@@ -679,7 +932,7 @@ function RewriteCenter() {
               <span>手动输入或粘贴原始内容</span>
               <textarea
                 rows={6}
-                placeholder="如果不选择系统文章，也可以直接粘贴需要再利用的文章内容"
+                placeholder="请粘贴需要优化或再利用的原文内容"
                 value={repurposeForm.originalContent}
                 onChange={(event) => updateRepurposeField('originalContent', event.target.value)}
               />
@@ -690,7 +943,7 @@ function RewriteCenter() {
               <textarea
                 rows={4}
                 maxLength={200}
-                placeholder="例如：希望改写成适合小红书发布的种草笔记，语气更亲和，突出秋冬补水场景和使用体验。"
+                placeholder="请描述本次希望如何改写，最多 200 字"
                 value={repurposeForm.requestDescription}
                 onChange={(event) => handleRepurposeRequestChange(event.target.value)}
               />
@@ -698,6 +951,7 @@ function RewriteCenter() {
             </label>
             <label className="field">
               <span>目标渠道</span>
+              <span className="field__hint">请选择希望复用到的渠道</span>
               <div className="chip-group">
                 {repurposeChannelOptions.map((item) => (
                   <button
@@ -714,6 +968,9 @@ function RewriteCenter() {
             <label className="field">
               <span>输出形式</span>
               <select value={repurposeForm.output} onChange={(event) => updateRepurposeField('output', event.target.value)}>
+                <option value="" disabled>
+                  请选择输出内容形式
+                </option>
                 {repurposeOutputOptions.map((item) => (
                   <option key={item.value} value={item.value}>
                     {item.label}
@@ -725,7 +982,7 @@ function RewriteCenter() {
               <span>目标受众</span>
               <textarea
                 rows={3}
-                placeholder="例如：对敏感肌护肤感兴趣的消费者，或企业内容运营人员"
+                placeholder="请输入文章面向的人群或业务对象"
                 value={repurposeForm.audience}
                 onChange={(event) => updateRepurposeField('audience', event.target.value)}
               />
@@ -744,7 +1001,7 @@ function RewriteCenter() {
               <span>保留关键词</span>
               <textarea
                 rows={3}
-                placeholder="请输入希望保留的关键词，多个关键词用逗号分隔"
+                placeholder="请输入希望保留或强化的关键词"
                 value={repurposeForm.keepKeywords}
                 onChange={(event) => updateRepurposeField('keepKeywords', event.target.value)}
               />
@@ -769,7 +1026,7 @@ function RewriteCenter() {
       ) : null}
       <SectionCard
         title="改写结果预览"
-        description="展示改写后的标题、优化说明、正文和渠道适配建议。"
+        description={hasRewriteResult ? '展示改写后的标题、优化说明、正文和渠道适配建议。' : '待生成改写结果'}
         aside={
           <div className="inline-actions">
             <button
@@ -794,49 +1051,91 @@ function RewriteCenter() {
           </div>
         }
       >
-        <article className="article-preview">
-          <h1>{result.title}</h1>
-          <p className="article-preview__lead">{result.summary}</p>
-          {result.body.map((paragraph) => (
-            <p key={paragraph}>{paragraph}</p>
-          ))}
-        </article>
-        <div className="result-grid">
-          <div className="result-card result-card--green">
-            <strong>关键词覆盖提示</strong>
-            <ul>
-              {result.keywordTips.map((item) => (
-                <li key={item}>{item}</li>
+        {result ? (
+          <>
+            <article className="article-preview">
+              <h1>{result.title}</h1>
+              <p className="article-preview__lead">{result.summary}</p>
+              {result.body.map((paragraph) => (
+                <p key={paragraph}>{paragraph}</p>
               ))}
-            </ul>
+            </article>
+            <div className="result-grid">
+              <div className="result-card result-card--green">
+                <strong>关键词覆盖提示</strong>
+                <ul>
+                  {result.keywordTips.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              </div>
+              <div className="result-card result-card--pink">
+                <strong>渠道适配建议</strong>
+                <ul>
+                  {result.channelAdvice.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="task-center-empty">
+            <strong>待生成改写结果</strong>
+            <p>请选择一篇正式文章，或手动粘贴原文内容，再点击「开始优化」或「生成再利用内容」。</p>
           </div>
-          <div className="result-card result-card--pink">
-            <strong>渠道适配建议</strong>
-            <ul>
-              {result.channelAdvice.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          </div>
-        </div>
+        )}
       </SectionCard>
     </div>
   )
 
   return (
-    <WorkspaceLayout
-      title="智能改写中心"
-      subtitle="工作台模式：左侧配置优化目标与再利用参数，右侧实时展示 mock 改写结果。"
-      statusLabel={saveStatus}
-      pageHeader={{
-        className: 'workspace-title-banner--rewrite-center',
-        eyebrow: 'REWRITE CENTER',
-        title: '智能改写中心',
-        description: '对正式保存的 SEO 文章进行质量优化或多渠道再利用，也支持手动粘贴内容进行改写。',
-      }}
-      left={leftPanel}
-      right={rightPanel}
-    />
+    <>
+      <WorkspaceLayout
+        title="智能改写中心"
+        subtitle="工作台模式：左侧配置优化目标与再利用参数，右侧展示当前待改写内容与改写结果。"
+        statusLabel={saveStatus}
+        onBackClick={handleBackClick}
+        pageHeader={{
+          className: 'workspace-title-banner--rewrite-center',
+          eyebrow: 'REWRITE CENTER',
+          title: '智能改写中心',
+          description: '对正式保存的 SEO 文章进行质量优化或多渠道再利用，也支持手动粘贴内容进行改写。',
+        }}
+        left={leftPanel}
+        right={rightPanel}
+      />
+
+      {isBackConfirmOpen ? (
+        <div className="modal-backdrop" role="presentation" onClick={() => setIsBackConfirmOpen(false)}>
+          <div
+            className="modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="rewrite-center-back-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="modal-card__header">
+              <div>
+                <h2 id="rewrite-center-back-title">是否保留当前改写内容？</h2>
+                <p>保留后，下次回到智能改写中心会恢复当前输入和生成结果；不保留则清空本次未保存内容。</p>
+              </div>
+            </div>
+            <div className="modal-card__actions">
+              <button type="button" className="button button--secondary" onClick={() => setIsBackConfirmOpen(false)}>
+                取消
+              </button>
+              <button type="button" className="button button--secondary" onClick={handleDiscardWorkspaceAndLeave}>
+                不保留
+              </button>
+              <button type="button" className="button button--primary" onClick={handleKeepWorkspaceAndLeave}>
+                保留
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </>
   )
 }
 

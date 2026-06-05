@@ -1,11 +1,13 @@
 import type { ArticlePreviewData } from '../data/mockData'
+import type { RewriteResult } from '../data/mockData'
 import type { GenerateArticleResponse } from './aiGeneration'
-import type { ArticleDraftDetail, ArticleTaskTemplateDetail } from './articleGeneration'
+import type { ArticleDraftDetail, ArticleTaskTemplateDetail, GeneratedArticleListItem } from './articleGeneration'
 
 export const ARTICLE_GENERATOR_WORKSPACE_STORAGE_KEY = 'seo_ai_article_generator_workspace'
 export const EDITING_DRAFT_STORAGE_KEY = 'seo_ai_editing_draft'
 export const EDITING_TEMPLATE_STORAGE_KEY = 'seo_ai_editing_template'
 export const REWRITE_FROM_GENERATED_ARTICLE_STORAGE_KEY = 'seo_ai_rewrite_from_generated_article'
+export const REWRITE_WORKSPACE_STORAGE_KEY = 'seo_ai_rewrite_workspace'
 
 export type GeneratorWorkspaceState = {
   form: Record<string, unknown>
@@ -46,6 +48,15 @@ export type RewriteFromGeneratedArticlePayload = {
   source_ids: string[]
   from: 'article_generator'
   savedAt: string
+}
+
+export type RewriteWorkspaceState = {
+  activeTab: 'optimize' | 'repurpose'
+  optimizeForm: Record<string, unknown>
+  repurposeForm: Record<string, unknown>
+  selectedOptimizeArticle: GeneratedArticleListItem | null
+  selectedRepurposeArticle: GeneratedArticleListItem | null
+  result: RewriteResult | null
 }
 
 function safeParseJson<T>(rawValue: string | null): T | null {
@@ -140,8 +151,30 @@ export function clearRewriteFromGeneratedArticle() {
   window.localStorage.removeItem(REWRITE_FROM_GENERATED_ARTICLE_STORAGE_KEY)
 }
 
+export function saveRewriteWorkspace(value: RewriteWorkspaceState) {
+  setStorageItem(REWRITE_WORKSPACE_STORAGE_KEY, value)
+}
+
+export function getRewriteWorkspace(): RewriteWorkspaceState | null {
+  return getStorageItem<RewriteWorkspaceState>(REWRITE_WORKSPACE_STORAGE_KEY)
+}
+
+export function clearRewriteWorkspace() {
+  if (typeof window === 'undefined') {
+    return
+  }
+
+  window.localStorage.removeItem(REWRITE_WORKSPACE_STORAGE_KEY)
+}
+
 export function clearArticleGeneratorRecoveryState() {
   clearArticleGeneratorWorkspace()
   clearEditingDraft()
   clearEditingTemplate()
+}
+
+export function clearRewriteCenterRecoveryState() {
+  clearRewriteWorkspace()
+  clearEditingDraft()
+  clearRewriteFromGeneratedArticle()
 }
