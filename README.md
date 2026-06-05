@@ -71,3 +71,24 @@ export default defineConfig([
   },
 ])
 ```
+
+## Local AI Server
+
+This project includes a local Node/Express AI server skeleton under `server/`.
+
+- Start frontend: `npm run dev`
+- Start AI server: `npm run dev:server`
+- Health check: `GET http://localhost:8787/api/health`
+- AI config check: `GET http://localhost:8787/api/ai-config-check`
+
+Environment variables for the AI server:
+
+```bash
+AI_PROVIDER=deepseek
+DEEPSEEK_API_KEY=
+DEEPSEEK_BASE_URL=https://api.deepseek.com
+DEEPSEEK_MODEL=deepseek-chat
+AI_SERVER_PORT=8787
+```
+
+Do not expose `DEEPSEEK_API_KEY` with a `VITE_` prefix.
