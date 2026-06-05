@@ -5,6 +5,13 @@ dotenv.config()
 const DEFAULT_BASE_URL = 'https://api.deepseek.com'
 const DEFAULT_MODEL = 'deepseek-chat'
 
+function createDeepSeekError(message, status = 500, rawPreview = undefined) {
+  const error = new Error(message)
+  error.status = status
+  error.rawPreview = rawPreview
+  return error
+}
+
 export function getDeepSeekConfig() {
   const provider = process.env.AI_PROVIDER || 'deepseek'
   const apiKey = process.env.DEEPSEEK_API_KEY ?? ''
@@ -80,6 +87,11 @@ function summarizeSelectedSources(selectedSources) {
     .join('\n\n')
 }
 
+function buildOptimizationGoalText(goals) {
+  const normalizedGoals = normalizeTextList(goals)
+  return normalizedGoals.length > 0 ? normalizedGoals.join('、') : '提升专业度、结构清晰度、关键词覆盖和转化感'
+}
+
 function buildGenerateArticlePrompt(payload) {
   const primaryKeywords = normalizeTextList(payload?.primaryKeywords)
   const secondaryKeywords = normalizeTextList(payload?.secondaryKeywords)
@@ -146,6 +158,83 @@ function buildGenerateArticlePrompt(payload) {
   }
 }
 
+function buildRewriteArticlePrompt(payload) {
+  const mode = payload?.mode === 'repurpose' ? 'repurpose' : 'optimize'
+  const primaryKeywords = normalizeTextList(payload?.primaryKeywords)
+  const secondaryKeywords = normalizeTextList(payload?.secondaryKeywords)
+  const optimizationGoals = normalizeTextList(payload?.optimizationGoals)
+  const systemPrompt = [
+    '你是一名企业级中文内容改写助手，擅长官网 SEO 内容优化与多渠道内容再利用。',
+    '你必须严格保留原文核心事实，不得虚构产品功效、参数、价格、认证、案例、客户名称、年份或其他无法从原文确认的信息。',
+    '你必须只返回合法 JSON，不要输出 Markdown 代码块，不要输出解释文字，不要输出 JSON 以外的任何内容。',
+    '所有输出必须是中文。',
+  ].join('\n')
+
+  const modeInstructions =
+    mode === 'optimize'
+      ? [
+          '当前任务模式：内容优化。',
+          '请对原文章进行质量提升和 SEO 优化。',
+          '重点优化：标题专业度、结构清晰度、关键词覆盖、表达简洁度、转化感和可信度。',
+          '输出结果应适合官网 SEO 内容继续发布或二次编辑。',
+        ]
+      : [
+          '当前任务模式：内容再利用。',
+          '请将原文章改写成适合目标渠道和输出形式的内容版本。',
+          '需要根据目标渠道调整语气、结构、重点和篇幅，但必须保留原文核心事实。',
+          '适配目标渠道时，不得虚构具体数据或新增无法确认的信息。',
+        ]
+
+  const userPrompt = [
+    '请根据以下信息完成改写，并严格返回 JSON 对象。',
+    '',
+    '返回 JSON 字段必须固定为：',
+    '{',
+    '  "title": string,',
+    '  "summary": string,',
+    '  "content": string,',
+    '  "optimizationNotes": string[],',
+    '  "channelSuggestions": string[],',
+    '  "primaryKeywords": string[],',
+    '  "secondaryKeywords": string[],',
+    '  "score": number,',
+    '  "scoreLabel": string',
+    '}',
+    '',
+    '字段要求：',
+    '- title：返回中文标题。',
+    '- summary：返回 1 到 2 句中文摘要。',
+    '- content：返回完整中文正文字符串，段落之间用两个换行分隔。',
+    '- optimizationNotes：返回 3 到 5 条中文优化说明或编辑说明。',
+    '- channelSuggestions：返回 3 到 5 条中文渠道发布或后续编辑建议。',
+    '- primaryKeywords 与 secondaryKeywords：优先沿用输入关键词，没有则从原文中提取合理结果。',
+    '- score：返回 0 到 100 之间的整数。',
+    '- scoreLabel：返回简短中文标签，例如“可发布”“需优化”“优秀”。',
+    '',
+    ...modeInstructions,
+    '',
+    `原文标题：${payload?.sourceTitle || '未提供'}`,
+    `原文类型：${payload?.articleType || '未提供'}`,
+    `改写要求：${truncateText(payload?.rewriteRequirement, 800) || '无'}`,
+    `优化目标：${buildOptimizationGoalText(optimizationGoals)}`,
+    `改写强度：${payload?.rewriteStrength || '中度'}`,
+    `语气风格：${payload?.tone || '专业可信'}`,
+    `目标渠道：${payload?.targetChannel || '未指定'}`,
+    `输出形式：${payload?.outputFormat || '未指定'}`,
+    `输出长度：${payload?.outputLength || '未指定'}`,
+    `主关键词：${primaryKeywords.join('、') || '无'}`,
+    `次关键词：${secondaryKeywords.join('、') || '无'}`,
+    '',
+    '原文内容：',
+    truncateText(payload?.sourceContent, 8000) || '无原文内容',
+  ].join('\n')
+
+  return {
+    systemPrompt,
+    userPrompt,
+  }
+}
+
 export function getMockArticleResponse() {
   return {
     title: 'AI生成文章测试标题',
@@ -159,6 +248,41 @@ export function getMockArticleResponse() {
     score: 86,
     scoreLabel: '可发布',
     summary: '这是一段用于测试服务端文章生成链路的摘要内容。',
+  }
+}
+
+export function getMockRewriteResponse(payload = {}) {
+  const mode = payload?.mode === 'repurpose' ? 'repurpose' : 'optimize'
+  const primaryKeywords = normalizeTextList(payload?.primaryKeywords)
+  const secondaryKeywords = normalizeTextList(payload?.secondaryKeywords)
+  const sourceTitle = String(payload?.sourceTitle || '测试文章').trim()
+  const targetChannel = String(payload?.targetChannel || '目标渠道').trim()
+  const outputFormat = String(payload?.outputFormat || '目标形式').trim()
+
+  if (mode === 'repurpose') {
+    return {
+      title: `${sourceTitle}·${targetChannel}${outputFormat}版`,
+      summary: '这是一段用于测试内容再利用链路的 mock 摘要，已按目标渠道进行了表达调整。',
+      content: '这是一段来自本地 AI 服务的 mock 再利用内容。\n\n它用于验证智能改写中心在 repurpose 模式下的服务端返回结构。',
+      optimizationNotes: ['已调整为目标渠道语气', '已保留原文核心事实', '建议发布前补充品牌化细节'],
+      channelSuggestions: [`适合发布到${targetChannel || '目标渠道'}`, '可继续压缩为更短版本', '建议补充结尾行动引导'],
+      primaryKeywords: primaryKeywords.length > 0 ? primaryKeywords : ['测试主关键词'],
+      secondaryKeywords: secondaryKeywords.length > 0 ? secondaryKeywords : ['测试次关键词'],
+      score: 84,
+      scoreLabel: '可发布',
+    }
+  }
+
+  return {
+    title: `${sourceTitle}优化版`,
+    summary: '这是一段用于测试内容优化链路的 mock 摘要，已补充 SEO 和结构优化说明。',
+    content: '这是一段来自本地 AI 服务的 mock 优化内容。\n\n它用于验证智能改写中心在 optimize 模式下的服务端返回结构。',
+    optimizationNotes: ['已提升标题专业度', '已优化结构层次', '已增强关键词覆盖'],
+    channelSuggestions: ['适合继续发布到官网', '可继续拆分为 FAQ', '建议复查标题与摘要长度'],
+    primaryKeywords: primaryKeywords.length > 0 ? primaryKeywords : ['测试主关键词'],
+    secondaryKeywords: secondaryKeywords.length > 0 ? secondaryKeywords : ['测试次关键词'],
+    score: 88,
+    scoreLabel: '可发布',
   }
 }
 
@@ -183,6 +307,37 @@ export function extractJsonString(text) {
 
 export function createRawPreview(text) {
   return truncateText(String(text ?? '').replace(/\s+/g, ' '), 300)
+}
+
+function normalizeRewritePayload(payload, fallbackInput = {}) {
+  const primaryKeywords =
+    normalizeTextList(payload?.primaryKeywords).length > 0
+      ? normalizeTextList(payload?.primaryKeywords)
+      : normalizeTextList(fallbackInput?.primaryKeywords)
+  const secondaryKeywords =
+    normalizeTextList(payload?.secondaryKeywords).length > 0
+      ? normalizeTextList(payload?.secondaryKeywords)
+      : normalizeTextList(fallbackInput?.secondaryKeywords)
+  const optimizationNotes = normalizeTextList(payload?.optimizationNotes)
+  const channelSuggestions = normalizeTextList(payload?.channelSuggestions)
+  const scoreValue = Number(payload?.score)
+  const safeScore = Number.isFinite(scoreValue) ? Math.max(0, Math.min(100, Math.round(scoreValue))) : 80
+  const fallbackTitle =
+    fallbackInput?.mode === 'repurpose'
+      ? `${fallbackInput?.sourceTitle || '未命名文章'}再利用版`
+      : `${fallbackInput?.sourceTitle || '未命名文章'}优化版`
+
+  return {
+    title: String(payload?.title || fallbackTitle).trim(),
+    summary: truncateText(payload?.summary || '', 180),
+    content: String(payload?.content || '').trim(),
+    optimizationNotes: optimizationNotes.length > 0 ? optimizationNotes : ['已完成基础改写，建议发布前再人工复查。'],
+    channelSuggestions: channelSuggestions.length > 0 ? channelSuggestions : ['建议根据实际发布渠道补充最终细节。'],
+    primaryKeywords,
+    secondaryKeywords,
+    score: safeScore,
+    scoreLabel: String(payload?.scoreLabel || '可发布').trim(),
+  }
 }
 
 export function normalizeGeneratedArticlePayload(payload, fallbackInput = {}) {
@@ -220,10 +375,9 @@ export function normalizeGeneratedArticlePayload(payload, fallbackInput = {}) {
   }
 }
 
-export async function generateArticleWithDeepSeek(payload) {
+async function requestDeepSeekJson({ systemPrompt, userPrompt }) {
   const config = getDeepSeekConfig()
   const apiKey = ensureDeepSeekApiKey()
-  const { systemPrompt, userPrompt } = buildGenerateArticlePrompt(payload)
   const response = await fetch(`${config.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
     method: 'POST',
     headers: {
@@ -261,10 +415,11 @@ export async function generateArticleWithDeepSeek(payload) {
       // Keep the fallback message when the response is not JSON.
     }
 
-    const error = new Error(message)
-    error.status = response.status
-    error.rawPreview = createRawPreview(responseText)
-    throw error
+    if (response.status === 402 && /insufficient balance/i.test(message)) {
+      throw createDeepSeekError('AI 服务余额不足，请检查 DeepSeek 账户额度。', 402, createRawPreview(responseText))
+    }
+
+    throw createDeepSeekError(message, response.status, createRawPreview(responseText))
   }
 
   let parsedResponse
@@ -272,22 +427,34 @@ export async function generateArticleWithDeepSeek(payload) {
   try {
     parsedResponse = JSON.parse(responseText)
   } catch {
-    const error = new Error('Failed to parse DeepSeek API response as JSON.')
-    error.status = 502
-    error.rawPreview = createRawPreview(responseText)
-    throw error
+    throw createDeepSeekError('Failed to parse DeepSeek API response as JSON.', 502, createRawPreview(responseText))
   }
 
-  const messageContent = parsedResponse?.choices?.[0]?.message?.content
+  return parsedResponse?.choices?.[0]?.message?.content
+}
+
+export async function generateArticleWithDeepSeek(payload) {
+  const { systemPrompt, userPrompt } = buildGenerateArticlePrompt(payload)
+  const messageContent = await requestDeepSeekJson({ systemPrompt, userPrompt })
   const jsonString = extractJsonString(messageContent)
 
   try {
     const articlePayload = JSON.parse(jsonString)
     return normalizeGeneratedArticlePayload(articlePayload, payload)
   } catch {
-    const error = new Error('Failed to parse article JSON returned by DeepSeek.')
-    error.status = 502
-    error.rawPreview = createRawPreview(messageContent)
-    throw error
+    throw createDeepSeekError('Failed to parse article JSON returned by DeepSeek.', 502, createRawPreview(messageContent))
+  }
+}
+
+export async function rewriteArticleWithDeepSeek(payload) {
+  const { systemPrompt, userPrompt } = buildRewriteArticlePrompt(payload)
+  const messageContent = await requestDeepSeekJson({ systemPrompt, userPrompt })
+  const jsonString = extractJsonString(messageContent)
+
+  try {
+    const rewritePayload = JSON.parse(jsonString)
+    return normalizeRewritePayload(rewritePayload, payload)
+  } catch {
+    throw createDeepSeekError('Failed to parse rewrite JSON returned by DeepSeek.', 502, createRawPreview(messageContent))
   }
 }

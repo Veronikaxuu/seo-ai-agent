@@ -6,6 +6,8 @@ import {
   generateArticleWithDeepSeek,
   getDeepSeekConfig,
   getMockArticleResponse,
+  getMockRewriteResponse,
+  rewriteArticleWithDeepSeek,
 } from './deepseekClient.js'
 
 dotenv.config()
@@ -59,6 +61,36 @@ app.post('/api/generate-article', async (request, response) => {
     response.status(error.status || 500).json({
       status: error.status || 500,
       message: error.message || 'Failed to generate article from DeepSeek.',
+      rawPreview: error.rawPreview || undefined,
+    })
+  }
+})
+
+app.post('/api/rewrite-article', async (request, response) => {
+  const aiConfig = getDeepSeekConfig()
+  const shouldUseMock = request.body?.useMock === true
+
+  if (shouldUseMock) {
+    response.json(getMockRewriteResponse(request.body))
+    return
+  }
+
+  if (!aiConfig.hasApiKey) {
+    response.status(500).json({
+      status: 500,
+      message: 'Missing DEEPSEEK_API_KEY environment variable.',
+    })
+    return
+  }
+
+  try {
+    const rewriteResult = await rewriteArticleWithDeepSeek(request.body)
+
+    response.json(rewriteResult)
+  } catch (error) {
+    response.status(error.status || 500).json({
+      status: error.status || 500,
+      message: error.message || 'Failed to rewrite article from DeepSeek.',
       rawPreview: error.rawPreview || undefined,
     })
   }
