@@ -27,6 +27,96 @@ type ToastState = {
 
 const MOCK_NOW = new Date('2026-05-29T23:59:59')
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+function getStringValue(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function pickFirstString(source: Record<string, unknown>, keys: string[]): string {
+  for (const key of keys) {
+    const value = getStringValue(source[key])
+    if (value) {
+      return value
+    }
+  }
+
+  return ''
+}
+
+function extractBodyText(record: GeneratedArticleListItem): string {
+  const source = record as unknown as Record<string, unknown>
+  const contentSnapshot = isRecord(source.contentSnapshot) ? source.contentSnapshot : {}
+  const directBody = pickFirstString(source, ['content', 'body', 'markdown', 'generated_content', 'raw_content'])
+  const snapshotBody = pickFirstString(contentSnapshot, ['content', 'body', 'markdown', 'generated_content', 'raw_content'])
+
+  if (directBody) {
+    return directBody
+  }
+
+  if (record.fullText.trim()) {
+    return record.fullText.trim()
+  }
+
+  if (snapshotBody) {
+    return snapshotBody
+  }
+
+  if (record.previewBody.length > 0) {
+    return record.previewBody.join('\n\n').trim()
+  }
+
+  return ''
+}
+
+function extractDetailTitle(record: GeneratedArticleListItem): string {
+  const source = record as unknown as Record<string, unknown>
+  const contentSnapshot = isRecord(source.contentSnapshot) ? source.contentSnapshot : {}
+
+  return (
+    pickFirstString(source, ['title', 'article_title', 'seo_title']) ||
+    pickFirstString(contentSnapshot, ['title', 'article_title', 'seo_title']) ||
+    record.title.trim() ||
+    record.titleTag.trim() ||
+    '未命名文章'
+  )
+}
+
+function extractDetailMetaDescription(record: GeneratedArticleListItem): string {
+  const source = record as unknown as Record<string, unknown>
+  const contentSnapshot = isRecord(source.contentSnapshot) ? source.contentSnapshot : {}
+
+  return (
+    pickFirstString(source, ['meta_description', 'metaDescription', 'seo_meta_description']) ||
+    pickFirstString(contentSnapshot, ['meta_description', 'metaDescription', 'seo_meta_description']) ||
+    record.metaDescription.trim() ||
+    '暂无 Meta Description'
+  )
+}
+
+function extractDetailSummary(record: GeneratedArticleListItem, bodyText: string): string {
+  const source = record as unknown as Record<string, unknown>
+  const contentSnapshot = isRecord(source.contentSnapshot) ? source.contentSnapshot : {}
+  const explicitSummary =
+    pickFirstString(source, ['summary', 'article_summary', 'excerpt']) ||
+    pickFirstString(contentSnapshot, ['summary', 'article_summary', 'excerpt']) ||
+    record.summary.trim()
+
+  if (explicitSummary) {
+    return explicitSummary
+  }
+
+  const normalizedBody = bodyText.replace(/\s+/g, ' ').trim()
+
+  if (!normalizedBody) {
+    return '暂无摘要'
+  }
+
+  return normalizedBody.length > 120 ? `${normalizedBody.slice(0, 120)}...` : normalizedBody
+}
+
 function parseSavedAt(value: string) {
   return new Date(value.replace(' ', 'T'))
 }
@@ -163,6 +253,21 @@ function ContentGenerationRecords() {
     }
   }
 
+  const detailViewData = useMemo(() => {
+    if (!detailRecord) {
+      return null
+    }
+
+    const bodyText = extractBodyText(detailRecord)
+
+    return {
+      title: extractDetailTitle(detailRecord),
+      summary: extractDetailSummary(detailRecord, bodyText),
+      metaDescription: extractDetailMetaDescription(detailRecord),
+      bodyText: bodyText || '暂无正文内容',
+    }
+  }, [detailRecord])
+
   return (
     <>
       <div className="content-records-page">
@@ -288,7 +393,7 @@ function ContentGenerationRecords() {
       {detailRecord ? (
         <div className="modal-backdrop" role="presentation" onClick={() => setDetailRecord(null)}>
           <div
-            className="modal-card modal-card--wide"
+            className="modal-card modal-card--wide modal-card--content-detail"
             role="dialog"
             aria-modal="true"
             aria-labelledby="content-record-detail-title"
@@ -297,47 +402,24 @@ function ContentGenerationRecords() {
             <div className="modal-card__header">
               <div>
                 <h2 id="content-record-detail-title">内容详情</h2>
-                <p>查看当前正式保存内容的基础信息、摘要和正文预览。</p>
               </div>
             </div>
-            <div className="record-detail">
+            <div className="record-detail record-detail--content">
               <div className="record-detail__item">
-                <span>文章标题</span>
-                <strong>{detailRecord.title}</strong>
+                <span className="record-detail__label">文章标题</span>
+                <div className="record-detail__text">{detailViewData?.title || '未命名文章'}</div>
               </div>
               <div className="record-detail__item">
-                <span>文章类型</span>
-                <strong>{detailRecord.articleType}</strong>
+                <span className="record-detail__label">文章摘要</span>
+                <div className="record-detail__text">{detailViewData?.summary || '暂无摘要'}</div>
               </div>
               <div className="record-detail__item">
-                <span>SEO关键词</span>
-                <div className="content-records-keywords">
-                  {detailRecord.keywords.map((item) => (
-                    <span key={item} className="keyword-tag">
-                      {item}
-                    </span>
-                  ))}
-                </div>
+                <span className="record-detail__label">Meta Description</span>
+                <div className="record-detail__text">{detailViewData?.metaDescription || '暂无 Meta Description'}</div>
               </div>
               <div className="record-detail__item">
-                <span>Meta Description</span>
-                <strong>{detailRecord.metaDescription}</strong>
-              </div>
-              <div className="record-detail__item">
-                <span>文章摘要</span>
-                <strong>{detailRecord.summary}</strong>
-              </div>
-              <div className="record-detail__item">
-                <span>正文预览</span>
-                <div className="record-detail__body">
-                  {detailRecord.previewBody.map((paragraph) => (
-                    <p key={paragraph}>{paragraph}</p>
-                  ))}
-                </div>
-              </div>
-              <div className="record-detail__item">
-                <span>保存时间</span>
-                <strong>{detailRecord.savedAt}</strong>
+                <span className="record-detail__label">正文预览</span>
+                <div className="record-detail__body">{detailViewData?.bodyText || '暂无正文内容'}</div>
               </div>
             </div>
             <div className="modal-card__actions">
