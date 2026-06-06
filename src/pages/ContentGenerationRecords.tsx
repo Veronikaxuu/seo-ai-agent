@@ -5,10 +5,9 @@ import {
   deleteGeneratedArticle,
   getGeneratedArticles,
   type GeneratedArticleListItem,
-} from '../lib/articleGeneration'
-import { createPublishQueueItem } from '../lib/publishQueue'
+} from '../lib/generatedArticles'
+import { addToPublishQueue } from '../lib/publishQueue'
 import {
-  buildRecommendedPublishPath,
   exportFormatOptions,
   getExportFormatLabel,
   getPublishMethodLabel,
@@ -218,8 +217,8 @@ function ContentGenerationRecords() {
     setIsSubmittingPublishQueue(true)
 
     try {
-      await createPublishQueueItem({
-        generatedArticleId: publishRecord.id,
+      const { wasCreated } = await addToPublishQueue({
+        articleId: publishRecord.id,
         title: publishRecord.title,
         articleType: publishRecord.articleType,
         publishFormat,
@@ -233,18 +232,26 @@ function ContentGenerationRecords() {
           publishPath,
         },
         publishPayload: {
+          articleId: publishRecord.id,
+          title: publishRecord.title,
+          articleType: publishRecord.articleType,
           titleTag: publishRecord.titleTag,
           metaDescription: publishRecord.metaDescription,
           summary: publishRecord.summary,
           keywords: publishRecord.keywords,
           previewBody: publishRecord.previewBody,
           fullText: publishRecord.fullText,
+          content: publishRecord.fullText,
         },
         note: 'V1 仅加入发布准备列表，不做真实官网发布。',
       })
 
       setPublishRecord(null)
-      showToast('已加入发布准备列表，可在官网对接 / 导出设置中继续处理。')
+      showToast(
+        wasCreated
+          ? '已加入发布准备列表，可在官网对接 / 导出设置中继续处理。'
+          : '该文章已在待发布列表中。',
+      )
     } catch (error) {
       const message = error instanceof Error ? error.message : '未知错误'
       showErrorToast(`加入发布准备失败：${message}`)
@@ -369,7 +376,7 @@ function ContentGenerationRecords() {
                         setPublishRecord(record)
                         setPublishMethod(publishSettings.defaultPublishMethod)
                         setPublishFormat(publishSettings.defaultExportFormat)
-                        setPublishPath(buildRecommendedPublishPath(publishSettings.defaultPublishPath, record.title))
+                        setPublishPath(publishSettings.defaultPublishPath)
                       }}
                     >
                       发布准备

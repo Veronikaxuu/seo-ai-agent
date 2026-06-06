@@ -28,6 +28,7 @@ type PublishQueueRow = {
 
 export type PublishQueuePayload = {
   generatedArticleId?: string | null
+  articleId?: string | null
   title: string
   articleType: string
   publishFormat?: ExportFormat | null
@@ -71,6 +72,11 @@ export type PublishQueueItem = {
   keywords: string[]
   previewBody: string[]
   fullText: string
+}
+
+export type AddToPublishQueueResult = {
+  item: PublishQueueItem
+  wasCreated: boolean
 }
 
 function formatDateTime(dateString: string): string {
@@ -141,7 +147,7 @@ export async function getPublishQueue(): Promise<PublishQueueItem[]> {
   const { data, error } = await supabase
     .from('publish_queue')
     .select('*')
-    .order('created_at', { ascending: false })
+    .order('queued_at', { ascending: false })
 
   if (error) {
     throw new Error(error.message)
@@ -150,10 +156,31 @@ export async function getPublishQueue(): Promise<PublishQueueItem[]> {
   return (data as PublishQueueRow[]).map(mapPublishQueueRow)
 }
 
+async function findPublishQueueItemByGeneratedArticleId(generatedArticleId: string): Promise<PublishQueueItem | null> {
+  const supabase = getSupabaseClient()
+  const { data, error } = await supabase
+    .from('publish_queue')
+    .select('*')
+    .eq('generated_article_id', generatedArticleId)
+    .order('queued_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+
+  if (error) {
+    throw new Error(error.message)
+  }
+
+  if (!data) {
+    return null
+  }
+
+  return mapPublishQueueRow(data as PublishQueueRow)
+}
+
 export async function createPublishQueueItem(payload: PublishQueuePayload): Promise<PublishQueueItem> {
   const supabase = getSupabaseClient()
   const insertPayload = {
-    generated_article_id: payload.generatedArticleId ?? null,
+    generated_article_id: payload.generatedArticleId ?? payload.articleId ?? null,
     title: payload.title,
     article_type: payload.articleType,
     publish_format: normalizeExportFormat(payload.publishFormat),
@@ -172,6 +199,28 @@ export async function createPublishQueueItem(payload: PublishQueuePayload): Prom
   }
 
   return mapPublishQueueRow(data as PublishQueueRow)
+}
+
+export async function addToPublishQueue(payload: PublishQueuePayload): Promise<AddToPublishQueueResult> {
+  const articleId = payload.generatedArticleId ?? payload.articleId ?? null
+
+  if (articleId) {
+    const existingItem = await findPublishQueueItemByGeneratedArticleId(articleId)
+
+    if (existingItem) {
+      return {
+        item: existingItem,
+        wasCreated: false,
+      }
+    }
+  }
+
+  const item = await createPublishQueueItem(payload)
+
+  return {
+    item,
+    wasCreated: true,
+  }
 }
 
 export async function deletePublishQueueItem(id: string): Promise<void> {
@@ -203,4 +252,15 @@ export async function updatePublishQueueItem(id: string, payload: UpdatePublishQ
   }
 
   return mapPublishQueueRow(data as PublishQueueRow)
+}
+
+export async function updatePublishQueueStatus(
+  id: string,
+  queueStatus: string,
+  publishedAt?: string | null,
+): Promise<PublishQueueItem> {
+  return updatePublishQueueItem(id, {
+    queueStatus,
+    publishedAt: publishedAt ?? null,
+  })
 }

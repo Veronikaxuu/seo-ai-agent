@@ -12,7 +12,7 @@ import {
 import {
   deletePublishQueueItem,
   getPublishQueue,
-  updatePublishQueueItem,
+  updatePublishQueueStatus,
   type PublishQueueItem,
 } from '../lib/publishQueue'
 import {
@@ -32,9 +32,35 @@ type ToastState = {
   message: string
 }
 
+function getPublishBodyText(record: PublishQueueItem) {
+  if (record.fullText.trim()) {
+    return record.fullText.trim()
+  }
+
+  if (record.previewBody.length) {
+    return record.previewBody.join('\n\n').trim()
+  }
+
+  return ''
+}
+
+function getPublishSummary(record: PublishQueueItem) {
+  if (record.summary.trim()) {
+    return record.summary.trim()
+  }
+
+  const bodyText = getPublishBodyText(record).replace(/\s+/g, ' ').trim()
+
+  if (!bodyText) {
+    return '暂无摘要'
+  }
+
+  return bodyText.length > 120 ? `${bodyText.slice(0, 120)}...` : bodyText
+}
+
 function buildMarkdownContent(record: PublishQueueItem) {
   const keywords = record.keywords.length ? record.keywords.join('、') : '暂无'
-  const body = record.previewBody.length ? record.previewBody.join('\n\n') : record.fullText
+  const body = getPublishBodyText(record)
 
   return `# ${record.title}
 
@@ -47,12 +73,62 @@ function buildMarkdownContent(record: PublishQueueItem) {
 
 ## 摘要
 
-${record.summary || '暂无摘要'}
+${getPublishSummary(record)}
 
 ## 正文
 
 ${body || '暂无正文'}
 `
+}
+
+function buildExportFile(record: PublishQueueItem): { content: string; extension: string; mimeType: string } {
+  const body = getPublishBodyText(record) || '暂无正文'
+  const summary = getPublishSummary(record)
+  const metaDescription = record.metaDescription || '暂无'
+
+  switch (record.publishFormat) {
+    case 'plain_text':
+      return {
+        content: `标题：${record.title}\n文章类型：${record.articleType}\n发布路径：${record.publishPath}\nMeta Description：${metaDescription}\n\n摘要：\n${summary}\n\n正文：\n${body}\n`,
+        extension: 'txt',
+        mimeType: 'text/plain;charset=utf-8',
+      }
+    case 'html':
+      return {
+        content: `<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>${record.title}</title>
+    <meta name="description" content="${metaDescription}" />
+  </head>
+  <body>
+    <article>
+      <h1>${record.title}</h1>
+      <p><strong>文章类型：</strong>${record.articleType}</p>
+      <p><strong>发布路径：</strong>${record.publishPath}</p>
+      <section>
+        <h2>摘要</h2>
+        <p>${summary}</p>
+      </section>
+      <section>
+        <h2>正文</h2>
+        <pre>${body}</pre>
+      </section>
+    </article>
+  </body>
+</html>`,
+        extension: 'html',
+        mimeType: 'text/html;charset=utf-8',
+      }
+    case 'markdown':
+    default:
+      return {
+        content: buildMarkdownContent(record),
+        extension: 'md',
+        mimeType: 'text/markdown;charset=utf-8',
+      }
+  }
 }
 
 function getQueueStatusTone(status: string) {
@@ -168,29 +244,26 @@ function ExportSettings() {
   }
 
   const handleExportMarkdown = (record: PublishQueueItem) => {
-    const markdown = buildMarkdownContent(record)
-    const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' })
+    const exportFile = buildExportFile(record)
+    const blob = new Blob([exportFile.content], { type: exportFile.mimeType })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
 
     link.href = url
-    link.download = `${record.title.replace(/[\\/:*?"<>|]/g, '-').slice(0, 50) || 'article'}.md`
+    link.download = `${record.title.replace(/[\\/:*?"<>|]/g, '-').slice(0, 50) || 'article'}.${exportFile.extension}`
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
     URL.revokeObjectURL(url)
 
-    showToast('已生成 Markdown 文件。')
+    showToast(record.publishMethod === 'export_file' ? '已生成导出文件。' : '已按当前内容生成导出文件。')
   }
 
   const handleUpdateQueueStatus = async (record: PublishQueueItem, queueStatus: 'exported' | 'simulated_published') => {
     setActionLoadingId(record.id)
 
     try {
-      await updatePublishQueueItem(record.id, {
-        queueStatus,
-        publishedAt: new Date().toISOString(),
-      })
+      await updatePublishQueueStatus(record.id, queueStatus, new Date().toISOString())
       await loadPublishQueue()
       showToast(queueStatus === 'exported' ? '已标记为已导出。' : '已完成模拟发布，不会调用真实官网 API。')
     } catch (error) {
@@ -217,6 +290,18 @@ function ExportSettings() {
   }
 
   const isExportFileMode = defaultPublishMethod === 'export_file'
+  const viewDetailData = useMemo(() => {
+    if (!viewRecord) {
+      return null
+    }
+
+    return {
+      title: viewRecord.title.trim() || '未命名文章',
+      summary: getPublishSummary(viewRecord),
+      metaDescription: viewRecord.metaDescription.trim() || '暂无 Meta Description',
+      bodyText: getPublishBodyText(viewRecord) || '暂无正文内容',
+    }
+  }, [viewRecord])
 
   return (
     <div className="export-settings-page">
@@ -511,7 +596,7 @@ function ExportSettings() {
       {viewRecord ? (
         <div className="modal-backdrop" role="presentation" onClick={() => setViewRecord(null)}>
           <div
-            className="modal-card modal-card--wide"
+            className="modal-card modal-card--wide modal-card--content-detail"
             role="dialog"
             aria-modal="true"
             aria-labelledby="publish-queue-detail-title"
@@ -519,54 +604,25 @@ function ExportSettings() {
           >
             <div className="modal-card__header">
               <div>
-                <h2 id="publish-queue-detail-title">待发布内容详情</h2>
-                <p>查看当前待发布项的标题、SEO 信息、发布路径和正文预览。</p>
+                <h2 id="publish-queue-detail-title">内容详情</h2>
               </div>
             </div>
-            <div className="record-detail">
+            <div className="record-detail record-detail--content">
               <div className="record-detail__item">
-                <span>内容标题</span>
-                <strong>{viewRecord.title}</strong>
+                <span className="record-detail__label">文章标题</span>
+                <div className="record-detail__text">{viewDetailData?.title || '未命名文章'}</div>
               </div>
               <div className="record-detail__item">
-                <span>文章类型</span>
-                <strong>{viewRecord.articleType}</strong>
+                <span className="record-detail__label">文章摘要</span>
+                <div className="record-detail__text">{viewDetailData?.summary || '暂无摘要'}</div>
               </div>
               <div className="record-detail__item">
-                <span>发布路径</span>
-                <strong>{viewRecord.publishPath}</strong>
+                <span className="record-detail__label">Meta Description</span>
+                <div className="record-detail__text">{viewDetailData?.metaDescription || '暂无 Meta Description'}</div>
               </div>
               <div className="record-detail__item">
-                <span>发布方式</span>
-                <strong>{viewRecord.publishMethodLabel}</strong>
-              </div>
-              <div className="record-detail__item">
-                <span>导出格式</span>
-                <strong>{viewRecord.publishMethod === 'export_file' ? viewRecord.publishFormatLabel : '不适用'}</strong>
-              </div>
-              <div className="record-detail__item">
-                <span>SEO关键词</span>
-                <div className="content-records-keywords">
-                  {viewRecord.keywords.map((item) => (
-                    <span key={item} className="keyword-tag">
-                      {item}
-                    </span>
-                  ))}
-                </div>
-              </div>
-              <div className="record-detail__item">
-                <span>Meta Description</span>
-                <strong>{viewRecord.metaDescription || '暂无'}</strong>
-              </div>
-              <div className="record-detail__item">
-                <span>正文预览</span>
-                <div className="record-detail__body">
-                  {viewRecord.previewBody.length ? (
-                    viewRecord.previewBody.map((paragraph) => <p key={paragraph}>{paragraph}</p>)
-                  ) : (
-                    <p>{viewRecord.fullText || '暂无正文'}</p>
-                  )}
-                </div>
+                <span className="record-detail__label">正文预览</span>
+                <div className="record-detail__body">{viewDetailData?.bodyText || '暂无正文内容'}</div>
               </div>
             </div>
             <div className="modal-card__actions">
