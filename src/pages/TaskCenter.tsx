@@ -68,6 +68,29 @@ function getDraftKeywords(detail: ArticleDraftDetail): string[] {
   return [...new Set([...primaryKeywords, ...secondaryKeywords, ...allKeywords])].filter(Boolean)
 }
 
+function getDraftKeywordGroups(detail: ArticleDraftDetail) {
+  const contentSnapshot = isRecord(detail.contentSnapshot) ? detail.contentSnapshot : {}
+  const keywordGroups = isRecord(contentSnapshot.keywordGroups) ? contentSnapshot.keywordGroups : {}
+
+  const primaryKeywords = [
+    ...getStringArray(contentSnapshot.primaryKeywords),
+    ...getStringArray(keywordGroups.primaryKeywords),
+  ].filter(Boolean)
+  const secondaryKeywords = [
+    ...getStringArray(contentSnapshot.secondaryKeywords),
+    ...getStringArray(keywordGroups.secondaryKeywords),
+  ].filter(Boolean)
+  const semanticKeywords = getStringArray(keywordGroups.semanticKeywords)
+  const longTailKeywords = getStringArray(keywordGroups.longTailKeywords)
+
+  return {
+    primaryKeywords: [...new Set(primaryKeywords)],
+    secondaryKeywords: [...new Set(secondaryKeywords)],
+    semanticKeywords: [...new Set(semanticKeywords)],
+    longTailKeywords: [...new Set(longTailKeywords)],
+  }
+}
+
 function getDraftSourceInfo(detail: ArticleDraftDetail): string[] {
   const settingsSnapshot = isRecord(detail.settingsSnapshot) ? detail.settingsSnapshot : {}
   const sourceCategories = getStringArray(settingsSnapshot.sourceCategories)
@@ -211,15 +234,30 @@ function TaskCenter() {
       }
 
       const draftMode = readDraftMode(detail.detail)
-      const targetRoute = draftMode ? 'rewrite-center' : 'article-generator'
+      const keywordGroups = getDraftKeywordGroups(detail.detail)
 
       saveEditingDraft({
         type: 'draft',
-        route: targetRoute,
+        route: 'rewrite-center',
+        from: 'task_center',
         draft: detail.detail,
+        recovery: {
+          id: detail.detail.id,
+          title: detail.detail.title,
+          content: detail.detail.fullText || detail.detail.previewBody.join('\n\n'),
+          article_type: detail.detail.articleType,
+          seo_title: detail.detail.titleTag,
+          meta_description: detail.detail.metaDescription,
+          primary_keywords: keywordGroups.primaryKeywords,
+          secondary_keywords: keywordGroups.secondaryKeywords,
+          semantic_keywords: keywordGroups.semanticKeywords,
+          long_tail_keywords: keywordGroups.longTailKeywords,
+          mode: draftMode,
+          from: 'task_center',
+        },
       })
 
-      window.location.hash = targetRoute
+      window.location.hash = 'rewrite-center'
     } catch (error) {
       const message = error instanceof Error ? error.message : '未知错误'
       showToast(`进入编辑流程失败：${message}`, 'error')

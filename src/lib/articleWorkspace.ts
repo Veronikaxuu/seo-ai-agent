@@ -25,7 +25,22 @@ export type GeneratorWorkspaceState = {
 type EditingDraftPayload = {
   type: 'draft'
   route: 'article-generator' | 'rewrite-center'
+  from?: 'task_center'
   draft: ArticleDraftDetail
+  recovery?: {
+    id: string
+    title: string
+    content: string
+    article_type: string | null
+    seo_title: string
+    meta_description: string
+    primary_keywords: string[]
+    secondary_keywords: string[]
+    semantic_keywords: string[]
+    long_tail_keywords: string[]
+    mode: 'optimize' | 'repurpose' | null
+    from: 'task_center'
+  }
 }
 
 type EditingTemplatePayload = {
