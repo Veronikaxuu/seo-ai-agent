@@ -10,6 +10,7 @@ import {
   getMockRewriteResponse,
   rewriteArticleWithDeepSeek,
 } from './deepseekClient.js'
+import { fetchWebsiteContent } from './websiteFetcher.js'
 
 dotenv.config()
 
@@ -126,6 +127,18 @@ app.post('/api/analyze-source', async (request, response) => {
       status: error.status || 500,
       message: error.message || 'Failed to analyze source content from DeepSeek.',
       rawPreview: error.rawPreview || undefined,
+    })
+  }
+})
+
+app.post('/api/fetch-website', async (request, response) => {
+  try {
+    const result = await fetchWebsiteContent(request.body?.url)
+    response.json(result)
+  } catch (error) {
+    response.status(error.status || 500).json({
+      status: 'error',
+      message: error.message || '抓取网页失败，请稍后重试。',
     })
   }
 })
