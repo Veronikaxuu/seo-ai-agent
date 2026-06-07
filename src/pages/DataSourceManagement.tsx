@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
 import DataSourceTable from '../components/DataSourceTable'
 import MockResultPanel from '../components/MockResultPanel'
 import SectionCard from '../components/SectionCard'
@@ -9,9 +9,7 @@ import {
   fileKnowledgeCategoryMap,
   fileTypeOptions,
   getArticleParsedResult,
-  getFileParsedResult,
   getWebsiteParsedResult,
-  uploadedFileNames,
   websiteKnowledgeCategoryMap,
   websiteSourceTypeOptions,
   type ParsedResultItem,
@@ -29,6 +27,8 @@ type WebsiteForm = {
 
 type FileForm = {
   fileType: string
+  title: string
+  manualContent: string
 }
 
 type ArticleForm = {
@@ -50,6 +50,8 @@ const initialWebsiteForm: WebsiteForm = {
 
 const initialFileForm: FileForm = {
   fileType: '产品介绍',
+  title: '',
+  manualContent: '',
 }
 
 const initialArticleForm: ArticleForm = {
@@ -122,6 +124,19 @@ function buildArticleParsedItems(result: AnalyzeSourceResponse): ParsedResultIte
   ]
 }
 
+function buildFileParsedItems(result: AnalyzeSourceResponse): ParsedResultItem[] {
+  return [
+    { label: '系统归类', value: result.sourceCategory },
+    { label: '资料摘要', value: result.summary },
+    { label: '核心信息', value: result.coreInsights },
+    { label: '关键词', value: result.keywords },
+    { label: '可复用选题', value: result.reusableTopics },
+    { label: '参考价值标签', value: result.valueTags },
+    { label: '建议文章类型', value: result.suggestedArticleTypes },
+    { label: '解析置信度', value: `${result.confidence}%` },
+  ]
+}
+
 function getFileMimeType(fileName: string): string {
   const extension = fileName.split('.').pop()?.toLowerCase()
 
@@ -144,6 +159,31 @@ function getFileMimeType(fileName: string): string {
   return 'application/octet-stream'
 }
 
+function getFileExtension(fileName: string): string {
+  return fileName.split('.').pop()?.toLowerCase() ?? ''
+}
+
+function isSupportedTextFile(fileName: string): boolean {
+  const extension = getFileExtension(fileName)
+  return extension === 'txt' || extension === 'md'
+}
+
+function readTextFile(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+
+    reader.onload = () => {
+      resolve(typeof reader.result === 'string' ? reader.result : '')
+    }
+
+    reader.onerror = () => {
+      reject(new Error('文件读取失败，请重试或改为手动粘贴正文。'))
+    }
+
+    reader.readAsText(file)
+  })
+}
+
 function DataSourceManagement() {
   const [websiteForm, setWebsiteForm] = useState<WebsiteForm>(initialWebsiteForm)
   const [fileForm, setFileForm] = useState<FileForm>(initialFileForm)
@@ -151,15 +191,37 @@ function DataSourceManagement() {
   const [websiteParsed, setWebsiteParsed] = useState(false)
   const [fileParsed, setFileParsed] = useState(false)
   const [articleParsed, setArticleParsed] = useState(false)
+  const [fileAnalysisResult, setFileAnalysisResult] = useState<AnalyzeSourceResponse | null>(null)
   const [articleAnalysisResult, setArticleAnalysisResult] = useState<AnalyzeSourceResponse | null>(null)
+  const [selectedUploadNames, setSelectedUploadNames] = useState<string[]>([])
+  const [fileContent, setFileContent] = useState('')
+  const [selectedTextFileName, setSelectedTextFileName] = useState<string | null>(null)
+  const [selectedTextFileMimeType, setSelectedTextFileMimeType] = useState<string | null>(null)
   const [toast, setToast] = useState<ToastState | null>(null)
   const [dataSources, setDataSources] = useState<DataSourceListItem[]>([])
   const [isLoadingSources, setIsLoadingSources] = useState(true)
   const [actionLoadingKey, setActionLoadingKey] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const toastTimerRef = useRef<number | null>(null)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
 
-  const uploadedFilesText = useMemo(() => `${uploadedFileNames.length} 个 mock 文件待处理`, [])
+  const uploadedFilesText = useMemo(() => {
+    if (selectedUploadNames.length === 0) {
+      return '未选择文件'
+    }
+
+    return `${selectedUploadNames.length} 个文件待处理`
+  }, [selectedUploadNames])
+
+  const resetFileAnalysis = () => {
+    setFileParsed(false)
+    setFileAnalysisResult(null)
+  }
+
+  const updateFileForm = (updater: (current: FileForm) => FileForm) => {
+    setFileForm((current) => updater(current))
+    resetFileAnalysis()
+  }
 
   const updateArticleForm = (updater: (current: ArticleForm) => ArticleForm) => {
     setArticleForm((current) => updater(current))
@@ -202,6 +264,75 @@ function DataSourceManagement() {
       }
     }
   }, [])
+
+  const handleUnsupportedFileSelection = (fileName: string) => {
+    setSelectedTextFileName(null)
+    setSelectedTextFileMimeType(null)
+    setFileContent('')
+    showToast(
+      `已选择 ${fileName}。V1 目前仅真实支持 txt / md 文本文件解析，PDF / Word 将在后续版本支持。`,
+      'error',
+    )
+  }
+
+  const handleSelectedFiles = async (files: File[]) => {
+    if (files.length === 0) {
+      return
+    }
+
+    const primaryFile = files[0]
+    setSelectedUploadNames(files.map((file) => file.name))
+    resetFileAnalysis()
+    setToast(null)
+
+    if (files.length > 1) {
+      showToast('V1 每次仅支持解析一个 txt / md 文件，将以当前第一个文件为准。', 'error')
+    }
+
+    updateFileForm((current) => ({
+      ...current,
+      title: current.title.trim() ? current.title : primaryFile.name.replace(/\.[^.]+$/, ''),
+    }))
+
+    if (!isSupportedTextFile(primaryFile.name)) {
+      handleUnsupportedFileSelection(primaryFile.name)
+      return
+    }
+
+    try {
+      const text = await readTextFile(primaryFile)
+      setSelectedTextFileName(primaryFile.name)
+      setSelectedTextFileMimeType(primaryFile.type || getFileMimeType(primaryFile.name))
+      setFileContent(text)
+      setFileForm((current) => ({
+        ...current,
+        title: current.title.trim() ? current.title : primaryFile.name.replace(/\.[^.]+$/, ''),
+        manualContent: current.manualContent.trim() ? current.manualContent : text,
+      }))
+      showToast(`已读取文件内容：${primaryFile.name}`)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '未知错误'
+      setSelectedTextFileName(null)
+      setSelectedTextFileMimeType(null)
+      setFileContent('')
+      showToast(`读取文件失败：${message}`, 'error')
+    }
+  }
+
+  const handleFileInputChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files ?? [])
+    void handleSelectedFiles(files)
+    event.target.value = ''
+  }
+
+  const handleFileDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    void handleSelectedFiles(Array.from(event.dataTransfer.files ?? []))
+  }
+
+  const handleFileDragOver = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault()
+  }
 
   const handleWebsiteSubmit = async (mode: 'test' | 'save') => {
     if (!websiteForm.name.trim() || !websiteForm.url.trim()) {
@@ -258,45 +389,90 @@ function DataSourceManagement() {
     }
   }
 
-  const handleFileSubmit = async (mode: 'parse' | 'save') => {
-    setFileParsed(true)
-    setActionLoadingKey(`file-${mode}`)
+  const handleFileAnalyze = async () => {
+    const rawContent = fileForm.manualContent.trim() || fileContent.trim()
+
+    if (!rawContent) {
+      showToast('请先上传 txt / md 文件或粘贴资料正文。', 'error')
+      return
+    }
+
+    setActionLoadingKey('file-parse')
+    resetFileAnalysis()
+    setToast(null)
 
     try {
-      const parsedItems = getFileParsedResult(fileForm.fileType)
-      const summary = toText(readParsedValue(parsedItems, '文档摘要'))
-      const rawContent = buildMockContent(parsedItems)
-      const keywords = toStringArray(readParsedValue(parsedItems, '行业关键词'))
+      const fallbackCategory = fileKnowledgeCategoryMap[fileForm.fileType] ?? '产品与服务资料'
+      const fallbackTitle = selectedTextFileName || fileForm.title.trim() || fallbackCategory
+      const result = await analyzeSource({
+        sourceType: 'file',
+        sourceName: selectedTextFileName || fileForm.title.trim() || fallbackCategory,
+        sourceUrl: '',
+        title: fallbackTitle,
+        rawContent,
+        userKeywords: [],
+        sourceCategory: fallbackCategory,
+      })
 
-      await Promise.all(
-        uploadedFileNames.map((fileName) =>
-          createDataSource({
-            name: fileName,
-            sourceType: 'file',
-            sourceCategory: fileKnowledgeCategoryMap[fileForm.fileType] ?? '产品与服务资料',
-            sourceSubtype: fileForm.fileType,
-            fileName,
-            mimeType: getFileMimeType(fileName),
-            rawContent,
-            keywords,
-            parsedSummary: summary,
-            parsedResult: buildParsedResult(parsedItems),
-            extraMetadata: {
-              module: 'file',
-              action: mode,
-              fileType: fileForm.fileType,
-              formSnapshot: fileForm,
-            },
-          }),
-        ),
-      )
+      setFileAnalysisResult(result)
+      setFileParsed(true)
+      showToast('公司资料已完成 AI 解析，可保存到知识库。')
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '未知错误'
+      resetFileAnalysis()
+      showToast(`解析文件失败：${message}`, 'error')
+    } finally {
+      setActionLoadingKey(null)
+    }
+  }
+
+  const handleFileSave = async () => {
+    if (!fileAnalysisResult) {
+      showToast('请先解析文件，再保存到知识库。', 'error')
+      return
+    }
+
+    const rawContent = fileForm.manualContent.trim() || fileContent.trim()
+
+    if (!rawContent) {
+      showToast('请先上传 txt / md 文件或粘贴资料正文。', 'error')
+      return
+    }
+
+    setActionLoadingKey('file-save')
+
+    try {
+      const fallbackCategory = fileKnowledgeCategoryMap[fileForm.fileType] ?? '产品与服务资料'
+      const sourceName = selectedTextFileName || fileForm.title.trim() || fileAnalysisResult.sourceCategory || fallbackCategory
+
+      await createDataSource({
+        name: sourceName,
+        sourceType: 'file',
+        sourceCategory: fileAnalysisResult.sourceCategory || fallbackCategory,
+        sourceSubtype: fileForm.fileType,
+        fileName: selectedTextFileName,
+        mimeType: selectedTextFileMimeType,
+        rawContent,
+        keywords: fileAnalysisResult.keywords,
+        parsedSummary: fileAnalysisResult.summary,
+        parsedResult: fileAnalysisResult,
+        extraMetadata: {
+          module: 'file',
+          action: 'save',
+          title: fileForm.title.trim(),
+          coreInsights: fileAnalysisResult.coreInsights,
+          reusableTopics: fileAnalysisResult.reusableTopics,
+          valueTags: fileAnalysisResult.valueTags,
+          suggestedArticleTypes: fileAnalysisResult.suggestedArticleTypes,
+          confidence: fileAnalysisResult.confidence,
+          selectedFileNames: selectedUploadNames,
+          fileType: fileForm.fileType,
+          formSnapshot: fileForm,
+        },
+      })
 
       await loadDataSources()
-      showToast(
-        mode === 'parse'
-          ? `已解析并保存 ${uploadedFileNames.length} 个 mock 文件。`
-          : `已保存 ${uploadedFileNames.length} 个 mock 文件到知识库。`,
-      )
+      showToast('已保存到公司资料知识库。')
     } catch (error) {
       const message = error instanceof Error ? error.message : '未知错误'
       showToast(`文件数据源保存失败：${message}`, 'error')
@@ -546,11 +722,32 @@ function DataSourceManagement() {
 
       <SectionCard
         title="公司资料知识库上传"
-        description="上传企业资料文件并模拟 AI 解析结果，沉淀为公司资料知识库。"
+        description="上传 txt / md 文本资料，或手动输入公司资料正文，解析后沉淀为公司资料知识库。"
       >
         <div className="source-module">
           <div className="source-module__form">
-            <div className="upload-dropzone">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".txt,.md,.pdf,.doc,.docx,text/plain,text/markdown,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              multiple
+              hidden
+              onChange={handleFileInputChange}
+            />
+            <div
+              className="upload-dropzone"
+              role="button"
+              tabIndex={0}
+              onClick={() => fileInputRef.current?.click()}
+              onDragOver={handleFileDragOver}
+              onDrop={handleFileDrop}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  fileInputRef.current?.click()
+                }
+              }}
+            >
               <strong>点击或拖拽上传公司资料</strong>
               <p>支持 PDF / Word / txt / Markdown</p>
               <span>单文件建议：10MB 以内</span>
@@ -559,16 +756,30 @@ function DataSourceManagement() {
             <div className="form-grid">
               <label className="field field--full">
                 <span>文件类型</span>
-                <select
-                  value={fileForm.fileType}
-                  onChange={(event) => setFileForm({ fileType: event.target.value })}
-                >
+                <select value={fileForm.fileType} onChange={(event) => updateFileForm((current) => ({ ...current, fileType: event.target.value }))}>
                   {fileTypeOptions.map((item) => (
                     <option key={item.value} value={item.value}>
                       {item.label}
                     </option>
                   ))}
                 </select>
+              </label>
+              <label className="field field--full">
+                <span>资料标题</span>
+                <input
+                  value={fileForm.title}
+                  placeholder="例如：企业品牌介绍、产品资料、服务说明"
+                  onChange={(event) => updateFileForm((current) => ({ ...current, title: event.target.value }))}
+                />
+              </label>
+              <label className="field field--full">
+                <span>手动输入或粘贴资料正文</span>
+                <textarea
+                  rows={6}
+                  value={fileForm.manualContent}
+                  placeholder="请粘贴公司介绍、产品资料、FAQ、服务说明或品牌资料正文。"
+                  onChange={(event) => updateFileForm((current) => ({ ...current, manualContent: event.target.value }))}
+                />
               </label>
             </div>
 
@@ -577,27 +788,34 @@ function DataSourceManagement() {
                 <span>已上传文件列表</span>
                 <span>{uploadedFilesText}</span>
               </div>
-              {uploadedFileNames.map((fileName) => (
-                <div key={fileName} className="uploaded-file-item">
-                  <strong>{fileName}</strong>
-                  <span>{fileForm.fileType}</span>
+              {selectedUploadNames.length > 0 ? (
+                selectedUploadNames.map((fileName, index) => (
+                  <div key={`${fileName}-${index}`} className="uploaded-file-item">
+                    <strong>{fileName}</strong>
+                    <span>{index === 0 ? `${fileForm.fileType} · 当前解析文件` : `${fileForm.fileType} · 仅展示`}</span>
+                  </div>
+                ))
+              ) : (
+                <div className="uploaded-file-item">
+                  <strong>暂未选择文件</strong>
+                  <span>可直接粘贴正文后解析</span>
                 </div>
-              ))}
+              )}
             </div>
 
             <div className="module-actions">
               <button
                 type="button"
                 className="button button--secondary"
-                onClick={() => void handleFileSubmit('parse')}
+                onClick={() => void handleFileAnalyze()}
                 disabled={actionLoadingKey === 'file-parse' || actionLoadingKey === 'file-save'}
               >
-                {actionLoadingKey === 'file-parse' ? '保存中...' : '解析文件'}
+                {actionLoadingKey === 'file-parse' ? '解析中...' : '解析文件'}
               </button>
               <button
                 type="button"
                 className="button button--primary"
-                onClick={() => void handleFileSubmit('save')}
+                onClick={() => void handleFileSave()}
                 disabled={actionLoadingKey === 'file-parse' || actionLoadingKey === 'file-save'}
               >
                 {actionLoadingKey === 'file-save' ? '保存中...' : '保存到知识库'}
@@ -608,23 +826,23 @@ function DataSourceManagement() {
           <div className="source-module__result">
             {fileParsed ? (
               <MockResultPanel
-                title="Mock AI 解析结果"
-                description="模拟从公司资料中提取产品信息、目标客户和可用于文章生成的主题。"
+                title="AI 解析结果"
+                description="基于当前公司资料正文生成结构化知识库解析结果，可直接保存到知识库。"
                 statusLabel="已解析"
                 statusTone="green"
-                items={getFileParsedResult(fileForm.fileType)}
+                items={fileAnalysisResult ? buildFileParsedItems(fileAnalysisResult) : []}
               />
             ) : (
               <div className="result-placeholder result-placeholder--pink">
                 <strong>待解析文件</strong>
-                <p>点击“解析文件”后，将在这里展示文档摘要、产品信息、行业关键词和可生成文章主题等 mock 结果。</p>
+                <p>上传 txt / md 文件或直接粘贴资料正文后，点击“解析文件”，这里会展示资料摘要、核心信息、关键词和可复用选题。</p>
               </div>
             )}
           </div>
         </div>
 
         <div className="module-note">
-          V1 先支持 PDF / Word / txt / Markdown 的文本类资料解析模拟；Excel、PPT、扫描版 PDF OCR、多文件向量检索和引用溯源作为后续规划。
+          V1 当前真实支持 txt / md 文本文件读取和手动正文粘贴解析；选择 PDF / Word 时会提示暂不支持真实解析。Excel、PPT、扫描版 PDF OCR、多文件向量检索和引用溯源作为后续规划。
         </div>
       </SectionCard>
 

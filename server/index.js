@@ -104,7 +104,7 @@ app.post('/api/analyze-source', async (request, response) => {
   if (!rawContent) {
     response.status(400).json({
       status: 400,
-      message: '请先输入或粘贴需要解析的文章正文。',
+      message: '请先提供需要解析的正文内容。',
     })
     return
   }
