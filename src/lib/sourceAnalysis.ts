@@ -1,5 +1,5 @@
 export type AnalyzeSourcePayload = {
-  sourceType: 'article' | 'file'
+  sourceType: 'article' | 'file' | 'website'
   sourceName: string
   sourceUrl: string
   title: string

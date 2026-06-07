@@ -5,24 +5,21 @@ import SectionCard from '../components/SectionCard'
 import {
   articleMaterialTypeOptions,
   articleKnowledgeCategoryMap,
-  contentExtractionOptions,
   fileKnowledgeCategoryMap,
   fileTypeOptions,
   getArticleParsedResult,
-  getWebsiteParsedResult,
   websiteKnowledgeCategoryMap,
   websiteSourceTypeOptions,
   type ParsedResultItem,
 } from '../data/mockData'
 import { createDataSource, deleteDataSource, getDataSources, type DataSourceListItem } from '../lib/dataSources'
 import { analyzeSource, type AnalyzeSourceResponse } from '../lib/sourceAnalysis'
+import { fetchWebsiteContent, type FetchWebsiteResponse } from '../lib/websiteFetch'
 
 type WebsiteForm = {
   name: string
   url: string
   sourceType: string
-  extractionMode: string
-  manualContent: string
 }
 
 type FileForm = {
@@ -44,8 +41,6 @@ const initialWebsiteForm: WebsiteForm = {
   name: '企业官网首页',
   url: 'https://example.com',
   sourceType: '企业官网',
-  extractionMode: '智能识别正文（推荐）',
-  manualContent: '',
 }
 
 const initialFileForm: FileForm = {
@@ -68,47 +63,11 @@ type ToastState = {
   message: string
 }
 
-function readParsedValue(
-  items: ReturnType<typeof getWebsiteParsedResult>,
-  label: string,
-): string | string[] | undefined {
-  return items.find((item) => item.label === label)?.value
-}
-
-function toStringArray(value: string | string[] | undefined): string[] {
-  if (!value) {
-    return []
-  }
-
-  return Array.isArray(value) ? value : [value]
-}
-
-function toText(value: string | string[] | undefined): string {
-  if (!value) {
-    return ''
-  }
-
-  return Array.isArray(value) ? value.join('、') : value
-}
-
 function splitKeywordText(value: string): string[] {
   return value
     .split(/[，,、]/)
     .map((item) => item.trim())
     .filter(Boolean)
-}
-
-function buildParsedResult(items: ReturnType<typeof getWebsiteParsedResult>): Record<string, string | string[]> {
-  return items.reduce<Record<string, string | string[]>>((result, item) => {
-    result[item.label] = item.value
-    return result
-  }, {})
-}
-
-function buildMockContent(items: ReturnType<typeof getWebsiteParsedResult>): string {
-  return items
-    .map((item) => `${item.label}：${Array.isArray(item.value) ? item.value.join('、') : item.value}`)
-    .join('\n')
 }
 
 function buildArticleParsedItems(result: AnalyzeSourceResponse): ParsedResultItem[] {
@@ -122,6 +81,38 @@ function buildArticleParsedItems(result: AnalyzeSourceResponse): ParsedResultIte
     { label: '建议文章类型', value: result.suggestedArticleTypes },
     { label: '解析置信度', value: `${result.confidence}%` },
   ]
+}
+
+function buildWebsiteParsedItems(
+  fetchResult: FetchWebsiteResponse | null,
+  analysisResult: AnalyzeSourceResponse | null,
+): ParsedResultItem[] {
+  if (!fetchResult) {
+    return []
+  }
+
+  const items: ParsedResultItem[] = [
+    { label: '页面标题', value: fetchResult.title || '未识别到标题' },
+    { label: 'Meta Description', value: fetchResult.metaDescription || '未识别到 Meta Description' },
+  ]
+
+  if (!analysisResult) {
+    items.push({ label: '页面摘要', value: '网页抓取成功，AI 解析失败，请重试。' })
+    items.push({ label: '核心信息', value: [`正文已抓取，约 ${fetchResult.wordCount} 字`, '可重新点击“测试抓取内容”再次发起 AI 解析'] })
+    return items
+  }
+
+  items.push(
+    { label: '系统归类', value: analysisResult.sourceCategory },
+    { label: '页面摘要', value: analysisResult.summary },
+    { label: '核心信息', value: analysisResult.coreInsights },
+    { label: '关键词', value: analysisResult.keywords },
+    { label: '可复用选题', value: analysisResult.reusableTopics },
+    { label: '参考价值标签', value: analysisResult.valueTags },
+    { label: '建议文章类型', value: analysisResult.suggestedArticleTypes },
+  )
+
+  return items
 }
 
 function buildFileParsedItems(result: AnalyzeSourceResponse): ParsedResultItem[] {
@@ -188,9 +179,10 @@ function DataSourceManagement() {
   const [websiteForm, setWebsiteForm] = useState<WebsiteForm>(initialWebsiteForm)
   const [fileForm, setFileForm] = useState<FileForm>(initialFileForm)
   const [articleForm, setArticleForm] = useState<ArticleForm>(initialArticleForm)
-  const [websiteParsed, setWebsiteParsed] = useState(false)
   const [fileParsed, setFileParsed] = useState(false)
   const [articleParsed, setArticleParsed] = useState(false)
+  const [websiteFetchResult, setWebsiteFetchResult] = useState<FetchWebsiteResponse | null>(null)
+  const [websiteAnalysisResult, setWebsiteAnalysisResult] = useState<AnalyzeSourceResponse | null>(null)
   const [fileAnalysisResult, setFileAnalysisResult] = useState<AnalyzeSourceResponse | null>(null)
   const [articleAnalysisResult, setArticleAnalysisResult] = useState<AnalyzeSourceResponse | null>(null)
   const [selectedUploadNames, setSelectedUploadNames] = useState<string[]>([])
@@ -216,6 +208,16 @@ function DataSourceManagement() {
   const resetFileAnalysis = () => {
     setFileParsed(false)
     setFileAnalysisResult(null)
+  }
+
+  const resetWebsiteAnalysis = () => {
+    setWebsiteFetchResult(null)
+    setWebsiteAnalysisResult(null)
+  }
+
+  const updateWebsiteForm = (updater: (current: WebsiteForm) => WebsiteForm) => {
+    setWebsiteForm((current) => updater(current))
+    resetWebsiteAnalysis()
   }
 
   const updateFileForm = (updater: (current: FileForm) => FileForm) => {
@@ -334,53 +336,96 @@ function DataSourceManagement() {
     event.preventDefault()
   }
 
-  const handleWebsiteSubmit = async (mode: 'test' | 'save') => {
-    if (!websiteForm.name.trim() || !websiteForm.url.trim()) {
-      showToast('请先填写数据源名称和网页 URL。', 'error')
+  const handleWebsiteTest = async () => {
+    if (!websiteForm.url.trim()) {
+      showToast('请输入需要抓取的网页 URL。', 'error')
       return
     }
 
-    if (websiteForm.extractionMode === '手动粘贴正文' && !websiteForm.manualContent.trim()) {
-      showToast('当前为手动粘贴正文模式，请先输入正文内容。', 'error')
-      return
-    }
-
-    setWebsiteParsed(true)
-    setActionLoadingKey(`website-${mode}`)
+    setActionLoadingKey('website-test')
+    setWebsiteFetchResult(null)
+    setWebsiteAnalysisResult(null)
+    setToast(null)
 
     try {
-      const parsedItems = getWebsiteParsedResult(websiteForm.sourceType)
-      const summary = toText(readParsedValue(parsedItems, '正文摘要'))
-      const rawContent =
-        websiteForm.extractionMode === '手动粘贴正文' && websiteForm.manualContent.trim()
-          ? websiteForm.manualContent.trim()
-          : buildMockContent(parsedItems)
-      const keywords = [
-        ...toStringArray(readParsedValue(parsedItems, '行业关键词')),
-        ...toStringArray(readParsedValue(parsedItems, '长尾关键词建议')),
-      ]
+      const fetchResult = await fetchWebsiteContent({
+        url: websiteForm.url.trim(),
+      })
+
+      setWebsiteFetchResult(fetchResult)
+
+      try {
+        const fallbackName = websiteForm.name.trim() || fetchResult.title || '未命名网页'
+        const mappedCategory = websiteKnowledgeCategoryMap[websiteForm.sourceType] ?? '品牌与企业资料'
+        const analyzeResult = await analyzeSource({
+          sourceType: 'website',
+          sourceName: fallbackName,
+          sourceUrl: websiteForm.url.trim(),
+          title: fetchResult.title,
+          rawContent: fetchResult.textContent,
+          userKeywords: [],
+          sourceCategory: mappedCategory,
+        })
+
+        setWebsiteAnalysisResult(analyzeResult)
+        showToast('网页已完成抓取和 AI 解析，可保存为数据源。')
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '未知错误'
+        setWebsiteAnalysisResult(null)
+        showToast(`网页抓取成功，但 AI 解析失败：${message}`, 'error')
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '未知错误'
+      showToast(`官网网页抓取失败：${message}`, 'error')
+    } finally {
+      setActionLoadingKey(null)
+    }
+  }
+
+  const handleWebsiteSave = async () => {
+    if (!websiteFetchResult) {
+      showToast('请先测试抓取内容。', 'error')
+      return
+    }
+
+    if (!websiteAnalysisResult) {
+      showToast('网页已抓取成功，但 AI 解析未完成，请重新测试抓取内容。', 'error')
+      return
+    }
+
+    setActionLoadingKey('website-save')
+
+    try {
+      const mappedCategory = websiteKnowledgeCategoryMap[websiteForm.sourceType] ?? '品牌与企业资料'
+      const sourceName = websiteForm.name.trim() || websiteFetchResult.title || '未命名网页'
 
       await createDataSource({
-        name: websiteForm.name.trim(),
+        name: sourceName,
         sourceType: 'website',
-        sourceCategory: websiteKnowledgeCategoryMap[websiteForm.sourceType] ?? '品牌与企业资料',
+        sourceCategory: websiteAnalysisResult.sourceCategory || mappedCategory,
         sourceSubtype: websiteForm.sourceType,
-        extractionMode: websiteForm.extractionMode,
         sourceUrl: websiteForm.url.trim(),
-        rawContent,
-        keywords,
-        parsedSummary: summary,
-        parsedResult: buildParsedResult(parsedItems),
+        rawContent: websiteFetchResult.textContent,
+        keywords: websiteAnalysisResult.keywords,
+        parsedSummary: websiteAnalysisResult.summary,
+        parsedResult: websiteAnalysisResult,
         extraMetadata: {
           module: 'website',
-          action: mode,
-          manualContent: websiteForm.manualContent.trim(),
+          action: 'save',
+          pageTitle: websiteFetchResult.title,
+          metaDescription: websiteFetchResult.metaDescription,
+          wordCount: websiteFetchResult.wordCount,
+          coreInsights: websiteAnalysisResult.coreInsights,
+          reusableTopics: websiteAnalysisResult.reusableTopics,
+          valueTags: websiteAnalysisResult.valueTags,
+          suggestedArticleTypes: websiteAnalysisResult.suggestedArticleTypes,
+          confidence: websiteAnalysisResult.confidence,
           formSnapshot: websiteForm,
         },
       })
 
       await loadDataSources()
-      showToast(mode === 'test' ? '已模拟抓取并保存到 Supabase。' : '已保存到企业内容知识库。')
+      showToast('已保存到企业内容知识库。')
     } catch (error) {
       const message = error instanceof Error ? error.message : '未知错误'
       showToast(`官网数据源保存失败：${message}`, 'error')
@@ -613,7 +658,7 @@ function DataSourceManagement() {
 
       <SectionCard
         title="官网网页抓取"
-        description="输入单个公开网页 URL 或手动粘贴正文，模拟抓取网页内容并由 AI 提取企业信息。"
+        description="输入单个公开网页 URL，抓取页面正文并由 AI 提取可复用的企业知识信息。"
       >
         <div className="source-module">
           <div className="source-module__form">
@@ -623,7 +668,7 @@ function DataSourceManagement() {
                 <input
                   value={websiteForm.name}
                   placeholder="例如：企业官网首页"
-                  onChange={(event) => setWebsiteForm((current) => ({ ...current, name: event.target.value }))}
+                  onChange={(event) => updateWebsiteForm((current) => ({ ...current, name: event.target.value }))}
                 />
               </label>
               <label className="field field--full">
@@ -631,14 +676,14 @@ function DataSourceManagement() {
                 <input
                   value={websiteForm.url}
                   placeholder="https://example.com"
-                  onChange={(event) => setWebsiteForm((current) => ({ ...current, url: event.target.value }))}
+                  onChange={(event) => updateWebsiteForm((current) => ({ ...current, url: event.target.value }))}
                 />
               </label>
               <label className="field">
                 <span>数据源类型</span>
                 <select
                   value={websiteForm.sourceType}
-                  onChange={(event) => setWebsiteForm((current) => ({ ...current, sourceType: event.target.value }))}
+                  onChange={(event) => updateWebsiteForm((current) => ({ ...current, sourceType: event.target.value }))}
                 >
                   {websiteSourceTypeOptions.map((item) => (
                     <option key={item.value} value={item.value}>
@@ -647,49 +692,21 @@ function DataSourceManagement() {
                   ))}
                 </select>
               </label>
-              <label className="field">
-                <span>内容提取方式</span>
-                <select
-                  value={websiteForm.extractionMode}
-                  onChange={(event) =>
-                    setWebsiteForm((current) => ({ ...current, extractionMode: event.target.value }))
-                  }
-                >
-                  {contentExtractionOptions.map((item) => (
-                    <option key={item.value} value={item.value}>
-                      {item.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {websiteForm.extractionMode === '手动粘贴正文' ? (
-                <label className="field field--full">
-                  <span>正文输入框</span>
-                  <textarea
-                    rows={5}
-                    placeholder="粘贴网页正文内容，用于模拟解析"
-                    value={websiteForm.manualContent}
-                    onChange={(event) =>
-                      setWebsiteForm((current) => ({ ...current, manualContent: event.target.value }))
-                    }
-                  />
-                </label>
-              ) : null}
             </div>
 
             <div className="module-actions">
               <button
                 type="button"
                 className="button button--secondary"
-                onClick={() => void handleWebsiteSubmit('test')}
+                onClick={() => void handleWebsiteTest()}
                 disabled={actionLoadingKey === 'website-test' || actionLoadingKey === 'website-save'}
               >
-                {actionLoadingKey === 'website-test' ? '保存中...' : '测试抓取内容'}
+                {actionLoadingKey === 'website-test' ? '抓取解析中...' : '测试抓取内容'}
               </button>
               <button
                 type="button"
                 className="button button--primary"
-                onClick={() => void handleWebsiteSubmit('save')}
+                onClick={() => void handleWebsiteSave()}
                 disabled={actionLoadingKey === 'website-test' || actionLoadingKey === 'website-save'}
               >
                 {actionLoadingKey === 'website-save' ? '保存中...' : '保存为数据源'}
@@ -698,25 +715,34 @@ function DataSourceManagement() {
           </div>
 
           <div className="source-module__result">
-            {websiteParsed ? (
+            {actionLoadingKey === 'website-test' ? (
+              <div className="result-placeholder result-placeholder--purple">
+                <strong>抓取解析中</strong>
+                <p>系统正在抓取网页正文并调用 AI 解析，请稍候。</p>
+              </div>
+            ) : websiteFetchResult ? (
               <MockResultPanel
-                title="Mock 抓取 / 解析结果"
-                description="模拟抓取网页正文并提取企业信息，供后续 AI 文章生成引用。"
-                statusLabel="已解析"
-                statusTone="green"
-                items={getWebsiteParsedResult(websiteForm.sourceType)}
+                title="网页抓取 / AI 解析结果"
+                description={
+                  websiteAnalysisResult
+                    ? `已完成单页抓取与 AI 解析，抓取正文约 ${websiteFetchResult.wordCount} 字。`
+                    : `网页正文已抓取成功，抓取正文约 ${websiteFetchResult.wordCount} 字，当前 AI 解析未完成。`
+                }
+                statusLabel={websiteAnalysisResult ? '已解析' : '仅已抓取'}
+                statusTone={websiteAnalysisResult ? 'green' : 'yellow'}
+                items={buildWebsiteParsedItems(websiteFetchResult, websiteAnalysisResult)}
               />
             ) : (
               <div className="result-placeholder result-placeholder--purple">
                 <strong>待测试抓取内容</strong>
-                <p>点击“测试抓取内容”后，将在这里展示页面标题、摘要、企业信息和关键词建议等 mock 解析结果。</p>
+                <p>点击“测试抓取内容”后，将在这里展示页面标题、Meta Description、页面摘要、核心信息和关键词等真实解析结果。</p>
               </div>
             )}
           </div>
         </div>
 
         <div className="module-note">
-          V1 支持单个公开网页 URL 和手动粘贴正文；暂不支持自动爬取完整站点、定时抓取、登录页面抓取和复杂反爬处理。
+          V1 支持单个公开网页 URL 抓取；暂不支持整站爬取、登录页面、强反爬页面和复杂 JS 动态页面。
         </div>
       </SectionCard>
 

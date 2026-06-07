@@ -115,24 +115,31 @@ function buildOptimizationGoalText(goals) {
 
 function buildAnalyzeSourcePrompt(payload) {
   const userKeywords = normalizeTextList(payload?.userKeywords)
-  const sourceType = payload?.sourceType === 'file' ? 'file' : 'article'
+  const sourceType = payload?.sourceType === 'file' ? 'file' : payload?.sourceType === 'website' ? 'website' : 'article'
   const isFileSource = sourceType === 'file'
+  const isWebsiteSource = sourceType === 'website'
   const systemPrompt = [
-    isFileSource
+    isWebsiteSource
+      ? '你是一名企业知识库资料分析助手，擅长将企业官网、产品页、博客页和竞品页面解析为可复用的企业知识资料。'
+      : isFileSource
       ? '你是一名企业知识库资料分析助手，擅长将公司资料、产品资料、FAQ、服务说明和品牌资料解析为可复用的企业知识资料。'
       : '你是一名企业知识库资料分析助手，擅长将公众号文章、行业文章和竞品内容解析为可复用的企业知识资料。',
-    isFileSource
+    isWebsiteSource
+      ? '你的任务是基于用户提供的网页正文，提取结构化结论，供后续 SEO 内容生产与企业知识库建设使用。'
+      : isFileSource
       ? '你的任务是基于用户提供的资料正文，提取结构化结论，供后续 SEO 内容生产与企业知识库建设使用。'
       : '你的任务是基于用户提供的文章正文，提取结构化结论，供后续 SEO 内容生产与知识库建设使用。',
     '你必须只返回合法 JSON，不要输出 Markdown 代码块，不要输出解释文字，不要输出 JSON 以外的任何内容。',
-    isFileSource
+    isWebsiteSource
+      ? '不要生成完整文章，不要编造网页中未出现的企业事实、产品信息、价格、资质、案例或数据。'
+      : isFileSource
       ? '不要生成完整文章，不要编造用户未提供的产品事实、价格、认证、参数、案例或结论。'
       : '不要生成完整文章，不要编造用户未提供的具体事实、数据、品牌信息、案例或结论。',
     '所有输出必须是中文。',
   ].join('\n')
 
   const userPrompt = [
-    `请根据以下${isFileSource ? '资料' : '文章'}信息完成结构化解析，并严格返回 JSON 对象。`,
+    `请根据以下${isWebsiteSource ? '网页' : isFileSource ? '资料' : '文章'}信息完成结构化解析，并严格返回 JSON 对象。`,
     '',
     '返回 JSON 字段必须固定为：',
     '{',
@@ -148,21 +155,27 @@ function buildAnalyzeSourcePrompt(payload) {
     '',
     '字段要求：',
     '- sourceCategory：根据正文内容判断最适合的知识库归类，优先沿用用户提供的资料类型对应分类；只能输出简短中文分类名称。',
-    `- summary：输出 1 到 2 句中文${isFileSource ? '资料' : '文章'}摘要。`,
-    `- coreInsights：输出 3 到 5 条${isFileSource ? '核心信息' : '核心观点'}。`,
-    `- keywords：输出 4 到 8 个${isFileSource ? '资料关键词' : '行业关键词'}，优先保留用户提供关键词并补充必要关键词。`,
+    `- summary：输出 1 到 2 句中文${isWebsiteSource ? '页面' : isFileSource ? '资料' : '文章'}摘要。`,
+    `- coreInsights：输出 3 到 5 条${isWebsiteSource || isFileSource ? '核心信息' : '核心观点'}。`,
+    `- keywords：输出 4 到 8 个${isWebsiteSource ? '页面关键词' : isFileSource ? '资料关键词' : '行业关键词'}，优先保留用户提供关键词并补充必要关键词。`,
     '- reusableTopics：输出 3 到 5 个适合后续内容生成的可复用选题。',
     '- valueTags：输出 2 到 5 个参考价值标签，例如行业趋势、竞品参考、案例素材、用户洞察。',
-    `- suggestedArticleTypes：输出 2 到 5 个适合后续生成的文章类型，例如${isFileSource ? '产品介绍、FAQ、服务说明、案例解析' : '行业趋势解读、产品对比、FAQ、案例分析'}。`,
+    `- suggestedArticleTypes：输出 2 到 5 个适合后续生成的文章类型，例如${
+      isWebsiteSource
+        ? '品牌介绍、产品介绍、FAQ、解决方案、案例解析'
+        : isFileSource
+          ? '产品介绍、FAQ、服务说明、案例解析'
+          : '行业趋势解读、产品对比、FAQ、案例分析'
+    }。`,
     '- confidence：输出 0 到 100 之间的整数。',
     '',
-    `${isFileSource ? '资料来源名称' : '文章来源名称'}：${payload?.sourceName || '未提供'}`,
-    `${isFileSource ? '文件链接' : '文章链接'}：${payload?.sourceUrl || '未提供'}`,
-    `${isFileSource ? '资料标题' : '文章标题'}：${payload?.title || '未提供'}`,
+    `${isWebsiteSource ? '页面来源名称' : isFileSource ? '资料来源名称' : '文章来源名称'}：${payload?.sourceName || '未提供'}`,
+    `${isWebsiteSource ? '网页链接' : isFileSource ? '文件链接' : '文章链接'}：${payload?.sourceUrl || '未提供'}`,
+    `${isWebsiteSource ? '页面标题' : isFileSource ? '资料标题' : '文章标题'}：${payload?.title || '未提供'}`,
     `用户关键词：${userKeywords.join('、') || '无'}`,
     `资料类型：${payload?.sourceCategory || '未提供'}`,
     '',
-    `${isFileSource ? '资料正文' : '文章正文'}：`,
+    `${isWebsiteSource ? '网页正文' : isFileSource ? '资料正文' : '文章正文'}：`,
     truncateText(payload?.rawContent, 12000) || '无正文内容',
   ].join('\n')
 
