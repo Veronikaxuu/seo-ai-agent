@@ -14,8 +14,10 @@ import {
   uploadedFileNames,
   websiteKnowledgeCategoryMap,
   websiteSourceTypeOptions,
+  type ParsedResultItem,
 } from '../data/mockData'
 import { createDataSource, deleteDataSource, getDataSources, type DataSourceListItem } from '../lib/dataSources'
+import { analyzeSource, type AnalyzeSourceResponse } from '../lib/sourceAnalysis'
 
 type WebsiteForm = {
   name: string
@@ -55,7 +57,7 @@ const initialArticleForm: ArticleForm = {
   articleUrl: 'https://example.com/article',
   articleTitle: '2026年美妆行业内容趋势',
   articleContent: '',
-  keywords: '敏感肌, 补水, 行业趋势',
+  keywords: '',
   materialType: '行业资讯',
 }
 
@@ -107,6 +109,19 @@ function buildMockContent(items: ReturnType<typeof getWebsiteParsedResult>): str
     .join('\n')
 }
 
+function buildArticleParsedItems(result: AnalyzeSourceResponse): ParsedResultItem[] {
+  return [
+    { label: '系统归类', value: result.sourceCategory },
+    { label: '文章摘要', value: result.summary },
+    { label: '核心观点', value: result.coreInsights },
+    { label: '行业关键词', value: result.keywords },
+    { label: '可复用选题', value: result.reusableTopics },
+    { label: '参考价值标签', value: result.valueTags },
+    { label: '建议文章类型', value: result.suggestedArticleTypes },
+    { label: '解析置信度', value: `${result.confidence}%` },
+  ]
+}
+
 function getFileMimeType(fileName: string): string {
   const extension = fileName.split('.').pop()?.toLowerCase()
 
@@ -136,6 +151,7 @@ function DataSourceManagement() {
   const [websiteParsed, setWebsiteParsed] = useState(false)
   const [fileParsed, setFileParsed] = useState(false)
   const [articleParsed, setArticleParsed] = useState(false)
+  const [articleAnalysisResult, setArticleAnalysisResult] = useState<AnalyzeSourceResponse | null>(null)
   const [toast, setToast] = useState<ToastState | null>(null)
   const [dataSources, setDataSources] = useState<DataSourceListItem[]>([])
   const [isLoadingSources, setIsLoadingSources] = useState(true)
@@ -144,6 +160,12 @@ function DataSourceManagement() {
   const toastTimerRef = useRef<number | null>(null)
 
   const uploadedFilesText = useMemo(() => `${uploadedFileNames.length} 个 mock 文件待处理`, [])
+
+  const updateArticleForm = (updater: (current: ArticleForm) => ArticleForm) => {
+    setArticleForm((current) => updater(current))
+    setArticleParsed(false)
+    setArticleAnalysisResult(null)
+  }
 
   const showToast = (message: string, type: ToastState['type'] = 'success') => {
     if (toastTimerRef.current) {
@@ -284,6 +306,11 @@ function DataSourceManagement() {
   }
 
   const handleArticleSave = async () => {
+    if (!articleAnalysisResult) {
+      showToast('请先解析文章，再保存为行业参考资料。', 'error')
+      return
+    }
+
     if (!articleForm.articleTitle.trim()) {
       showToast('请先填写文章标题。', 'error')
       return
@@ -292,26 +319,33 @@ function DataSourceManagement() {
     setActionLoadingKey('article-save')
 
     try {
-      const parsedItems = getArticleParsedResult(articleForm.materialType)
-      const summary = toText(readParsedValue(parsedItems, '文章摘要'))
       const articleKeywords = splitKeywordText(articleForm.keywords)
-      const rawContent = articleForm.articleContent.trim() || buildMockContent(parsedItems)
+      const mergedKeywords = [...new Set([...articleAnalysisResult.keywords, ...articleKeywords])]
 
       await createDataSource({
-        name: articleForm.articleTitle.trim(),
+        name: articleForm.sourceName.trim() || articleForm.articleTitle.trim(),
         sourceType: 'article',
-        sourceCategory: articleKnowledgeCategoryMap[articleForm.materialType] ?? '行业与趋势资料',
+        sourceCategory:
+          articleKnowledgeCategoryMap[articleForm.materialType] ??
+          articleAnalysisResult.sourceCategory ??
+          '行业与趋势资料',
         sourceSubtype: articleForm.materialType,
         sourceUrl: articleForm.articleUrl.trim() || null,
         articleTitle: articleForm.articleTitle.trim(),
-        rawContent,
-        keywords: articleKeywords,
-        parsedSummary: summary,
-        parsedResult: buildParsedResult(parsedItems),
+        rawContent: articleForm.articleContent.trim(),
+        keywords: mergedKeywords,
+        parsedSummary: articleAnalysisResult.summary,
+        parsedResult: articleAnalysisResult,
         extraMetadata: {
           module: 'article',
           action: 'save',
           sourceName: articleForm.sourceName.trim(),
+          coreInsights: articleAnalysisResult.coreInsights,
+          reusableTopics: articleAnalysisResult.reusableTopics,
+          valueTags: articleAnalysisResult.valueTags,
+          suggestedArticleTypes: articleAnalysisResult.suggestedArticleTypes,
+          confidence: articleAnalysisResult.confidence,
+          userKeywords: articleKeywords,
           formSnapshot: articleForm,
         },
       })
@@ -321,6 +355,41 @@ function DataSourceManagement() {
     } catch (error) {
       const message = error instanceof Error ? error.message : '未知错误'
       showToast(`文章数据源保存失败：${message}`, 'error')
+    } finally {
+      setActionLoadingKey(null)
+    }
+  }
+
+  const handleArticleAnalyze = async () => {
+    if (!articleForm.articleContent.trim()) {
+      showToast('请先输入或粘贴需要解析的文章正文。', 'error')
+      return
+    }
+
+    setActionLoadingKey('article-analyze')
+    setArticleParsed(false)
+    setArticleAnalysisResult(null)
+    setToast(null)
+
+    try {
+      const result = await analyzeSource({
+        sourceType: 'article',
+        sourceName: articleForm.sourceName.trim(),
+        sourceUrl: articleForm.articleUrl.trim(),
+        title: articleForm.articleTitle.trim(),
+        rawContent: articleForm.articleContent.trim(),
+        userKeywords: splitKeywordText(articleForm.keywords),
+        sourceCategory: articleKnowledgeCategoryMap[articleForm.materialType] ?? '行业与趋势资料',
+      })
+
+      setArticleAnalysisResult(result)
+      setArticleParsed(true)
+      showToast('文章已完成 AI 解析，可保存为行业参考资料。')
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '未知错误'
+      setArticleParsed(false)
+      setArticleAnalysisResult(null)
+      showToast(`解析文章失败：${message}`, 'error')
     } finally {
       setActionLoadingKey(null)
     }
@@ -571,7 +640,7 @@ function DataSourceManagement() {
                 <input
                   value={articleForm.sourceName}
                   placeholder="例如：行业前沿资讯"
-                  onChange={(event) => setArticleForm((current) => ({ ...current, sourceName: event.target.value }))}
+                  onChange={(event) => updateArticleForm((current) => ({ ...current, sourceName: event.target.value }))}
                 />
               </label>
               <label className="field">
@@ -579,7 +648,7 @@ function DataSourceManagement() {
                 <input
                   value={articleForm.articleUrl}
                   placeholder="粘贴公众号文章链接或行业文章链接"
-                  onChange={(event) => setArticleForm((current) => ({ ...current, articleUrl: event.target.value }))}
+                  onChange={(event) => updateArticleForm((current) => ({ ...current, articleUrl: event.target.value }))}
                 />
               </label>
               <label className="field field--full">
@@ -587,7 +656,7 @@ function DataSourceManagement() {
                 <input
                   value={articleForm.articleTitle}
                   placeholder="例如：2026年美妆行业内容趋势"
-                  onChange={(event) => setArticleForm((current) => ({ ...current, articleTitle: event.target.value }))}
+                  onChange={(event) => updateArticleForm((current) => ({ ...current, articleTitle: event.target.value }))}
                 />
               </label>
               <label className="field field--full">
@@ -597,7 +666,7 @@ function DataSourceManagement() {
                   placeholder="如果链接无法解析，可手动粘贴文章正文"
                   value={articleForm.articleContent}
                   onChange={(event) =>
-                    setArticleForm((current) => ({ ...current, articleContent: event.target.value }))
+                    updateArticleForm((current) => ({ ...current, articleContent: event.target.value }))
                   }
                 />
               </label>
@@ -606,7 +675,7 @@ function DataSourceManagement() {
                 <input
                   value={articleForm.keywords}
                   placeholder="多个关键词用逗号分隔"
-                  onChange={(event) => setArticleForm((current) => ({ ...current, keywords: event.target.value }))}
+                  onChange={(event) => updateArticleForm((current) => ({ ...current, keywords: event.target.value }))}
                 />
               </label>
               <label className="field">
@@ -614,7 +683,7 @@ function DataSourceManagement() {
                 <select
                   value={articleForm.materialType}
                   onChange={(event) =>
-                    setArticleForm((current) => ({ ...current, materialType: event.target.value }))
+                    updateArticleForm((current) => ({ ...current, materialType: event.target.value }))
                   }
                 >
                   {articleMaterialTypeOptions.map((item) => (
@@ -627,14 +696,19 @@ function DataSourceManagement() {
             </div>
 
             <div className="module-actions">
-              <button type="button" className="button button--secondary" onClick={() => setArticleParsed(true)}>
-                解析文章
+              <button
+                type="button"
+                className="button button--secondary"
+                onClick={() => void handleArticleAnalyze()}
+                disabled={actionLoadingKey === 'article-analyze' || actionLoadingKey === 'article-save'}
+              >
+                {actionLoadingKey === 'article-analyze' ? '解析中...' : '解析文章'}
               </button>
               <button
                 type="button"
                 className="button button--primary"
                 onClick={() => void handleArticleSave()}
-                disabled={actionLoadingKey === 'article-save'}
+                disabled={actionLoadingKey === 'article-save' || actionLoadingKey === 'article-analyze'}
               >
                 {actionLoadingKey === 'article-save' ? '保存中...' : '保存为行业参考资料'}
               </button>
@@ -644,11 +718,11 @@ function DataSourceManagement() {
           <div className="source-module__result">
             {articleParsed ? (
               <MockResultPanel
-                title="Mock AI 解析结果"
-                description="模拟提炼文章摘要、核心观点和可复用选题，进入参考资料库。"
-                statusLabel="已加入参考资料库"
+                title="AI 解析结果"
+                description="基于当前文章正文生成结构化解析结果，可作为行业参考资料保存到知识库。"
+                statusLabel="已解析"
                 statusTone="green"
-                items={getArticleParsedResult(articleForm.materialType)}
+                items={articleAnalysisResult ? buildArticleParsedItems(articleAnalysisResult) : getArticleParsedResult(articleForm.materialType)}
               />
             ) : (
               <div className="result-placeholder result-placeholder--yellow">

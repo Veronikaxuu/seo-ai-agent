@@ -6,7 +6,6 @@ import {
   articleStyleOptions,
   articleTypeOptions,
   channelOptions,
-  keywordRecommendationTags,
   knowledgeSourceOptions,
   objectTypeOptions,
   purposeOptions,
@@ -283,7 +282,7 @@ function ArticleGenerator() {
   const [saveStatus, setSaveStatus] = useState('已保存')
   const [toast, setToast] = useState<ToastState | null>(null)
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false)
-  const [templateName, setTemplateName] = useState('保湿精华液产品介绍模板')
+  const [templateName, setTemplateName] = useState('产品介绍模板')
   const [fileSearchQuery, setFileSearchQuery] = useState('')
   const [selectedFiles, setSelectedFiles] = useState<string[]>([])
   const [painPointsExpanded, setPainPointsExpanded] = useState(false)
@@ -414,6 +413,22 @@ function ArticleGenerator() {
     })
   }
 
+  const selectedSourceItems = useMemo(() => getSelectedSourceContents(), [form.selectedSources, selectedFiles, sourceContents])
+
+  const keywordRecommendationTags = useMemo(() => {
+    const fromSources = selectedSourceItems.flatMap((source) => source.keywords)
+    return [...new Set(fromSources.map((item) => item.trim()).filter(Boolean))].slice(0, 12)
+  }, [selectedSourceItems])
+
+  const handleRecommendKeywords = () => {
+    if (keywordRecommendationTags.length > 0) {
+      showToast('已从已选知识来源提取关键词，可点击下方标签添加。')
+      return
+    }
+
+    showToast('请选择知识来源或填写 Brief 后再推荐关键词。', 'error')
+  }
+
   const hasWorkspaceChanges = useMemo(() => {
     return (
       JSON.stringify(form) !== JSON.stringify(initialForm) ||
@@ -470,7 +485,7 @@ function ArticleGenerator() {
     if (savedWorkspace) {
       setForm(mergeGeneratorForm(savedWorkspace.form))
       setArticlePreview(mergeArticlePreview(savedWorkspace.articlePreview))
-      setTemplateName(savedWorkspace.templateName || '保湿精华液产品介绍模板')
+      setTemplateName(savedWorkspace.templateName || '产品介绍模板')
       setSelectedFiles(savedWorkspace.selectedFiles ?? [])
       setPainPointsExpanded(Boolean(savedWorkspace.painPointsExpanded))
       setSellingPointsExpanded(Boolean(savedWorkspace.sellingPointsExpanded))
@@ -560,7 +575,7 @@ function ArticleGenerator() {
     clearArticleGeneratorRecoveryState()
     setForm(initialForm)
     setArticlePreview(emptyArticlePreview)
-    setTemplateName('保湿精华液产品介绍模板')
+    setTemplateName('产品介绍模板')
     setFileSearchQuery('')
     setSelectedFiles([])
     setPainPointsExpanded(false)
@@ -1221,17 +1236,21 @@ function ArticleGenerator() {
           <div className="field field--full">
             <div className="field__row">
               <span>AI 推荐关键词</span>
-              <button type="button" className="button button--secondary button--small">
+              <button type="button" className="button button--secondary button--small" onClick={handleRecommendKeywords}>
                 AI 推荐关键词
               </button>
             </div>
-            <div className="chip-group">
-              {keywordRecommendationTags.map((item) => (
-                <button key={item} type="button" className="chip" onClick={() => appendRecommendedKeyword(item)}>
-                  {item}
-                </button>
-              ))}
-            </div>
+            {keywordRecommendationTags.length > 0 ? (
+              <div className="chip-group">
+                {keywordRecommendationTags.map((item) => (
+                  <button key={item} type="button" className="chip" onClick={() => appendRecommendedKeyword(item)}>
+                    {item}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="inline-note">选择知识来源或填写 Brief 后，可推荐关键词。</div>
+            )}
           </div>
         </div>
       </SectionCard>
@@ -1410,7 +1429,7 @@ function ArticleGenerator() {
               <span>任务模板名称</span>
               <input
                 value={templateName}
-                placeholder="例如：保湿精华液产品介绍模板"
+                placeholder="例如：产品介绍模板"
                 onChange={(event) => setTemplateName(event.target.value)}
               />
             </label>

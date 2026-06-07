@@ -3,6 +3,7 @@ import cors from 'cors'
 import dotenv from 'dotenv'
 import express from 'express'
 import {
+  analyzeSourceWithDeepSeek,
   generateArticleWithDeepSeek,
   getDeepSeekConfig,
   getMockArticleResponse,
@@ -91,6 +92,39 @@ app.post('/api/rewrite-article', async (request, response) => {
     response.status(error.status || 500).json({
       status: error.status || 500,
       message: error.message || 'Failed to rewrite article from DeepSeek.',
+      rawPreview: error.rawPreview || undefined,
+    })
+  }
+})
+
+app.post('/api/analyze-source', async (request, response) => {
+  const aiConfig = getDeepSeekConfig()
+  const rawContent = String(request.body?.rawContent || '').trim()
+
+  if (!rawContent) {
+    response.status(400).json({
+      status: 400,
+      message: '请先输入或粘贴需要解析的文章正文。',
+    })
+    return
+  }
+
+  if (!aiConfig.hasApiKey) {
+    response.status(500).json({
+      status: 500,
+      message: 'Missing DEEPSEEK_API_KEY environment variable.',
+    })
+    return
+  }
+
+  try {
+    const analyzeResult = await analyzeSourceWithDeepSeek(request.body)
+
+    response.json(analyzeResult)
+  } catch (error) {
+    response.status(error.status || 500).json({
+      status: error.status || 500,
+      message: error.message || 'Failed to analyze source content from DeepSeek.',
       rawPreview: error.rawPreview || undefined,
     })
   }

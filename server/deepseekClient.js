@@ -113,6 +113,57 @@ function buildOptimizationGoalText(goals) {
   return normalizedGoals.length > 0 ? normalizedGoals.join('、') : '提升专业度、结构清晰度、关键词覆盖和转化感'
 }
 
+function buildAnalyzeSourcePrompt(payload) {
+  const userKeywords = normalizeTextList(payload?.userKeywords)
+  const systemPrompt = [
+    '你是一名企业知识库资料分析助手，擅长将公众号文章、行业文章和竞品内容解析为可复用的企业知识资料。',
+    '你的任务是基于用户提供的文章正文，提取结构化结论，供后续 SEO 内容生产与知识库建设使用。',
+    '你必须只返回合法 JSON，不要输出 Markdown 代码块，不要输出解释文字，不要输出 JSON 以外的任何内容。',
+    '不要生成完整文章，不要编造用户未提供的具体事实、数据、品牌信息、案例或结论。',
+    '所有输出必须是中文。',
+  ].join('\n')
+
+  const userPrompt = [
+    '请根据以下文章信息完成结构化解析，并严格返回 JSON 对象。',
+    '',
+    '返回 JSON 字段必须固定为：',
+    '{',
+    '  "sourceCategory": string,',
+    '  "summary": string,',
+    '  "coreInsights": string[],',
+    '  "keywords": string[],',
+    '  "reusableTopics": string[],',
+    '  "valueTags": string[],',
+    '  "suggestedArticleTypes": string[],',
+    '  "confidence": number',
+    '}',
+    '',
+    '字段要求：',
+    '- sourceCategory：根据文章内容判断最适合的知识库归类，优先沿用用户提供的资料类型对应分类；只能输出简短中文分类名称。',
+    '- summary：输出 1 到 2 句中文摘要。',
+    '- coreInsights：输出 3 到 5 条核心观点。',
+    '- keywords：输出 4 到 8 个行业关键词，优先保留用户提供关键词并补充必要关键词。',
+    '- reusableTopics：输出 3 到 5 个适合后续内容生成的可复用选题。',
+    '- valueTags：输出 2 到 5 个参考价值标签，例如行业趋势、竞品参考、案例素材、用户洞察。',
+    '- suggestedArticleTypes：输出 2 到 5 个适合后续生成的文章类型，例如行业趋势解读、产品对比、FAQ、案例分析。',
+    '- confidence：输出 0 到 100 之间的整数。',
+    '',
+    `文章来源名称：${payload?.sourceName || '未提供'}`,
+    `文章链接：${payload?.sourceUrl || '未提供'}`,
+    `文章标题：${payload?.title || '未提供'}`,
+    `用户关键词：${userKeywords.join('、') || '无'}`,
+    `资料类型：${payload?.sourceCategory || '未提供'}`,
+    '',
+    '文章正文：',
+    truncateText(payload?.rawContent, 12000) || '无正文内容',
+  ].join('\n')
+
+  return {
+    systemPrompt,
+    userPrompt,
+  }
+}
+
 function buildGenerateArticlePrompt(payload) {
   const primaryKeywords = normalizeTextList(payload?.primaryKeywords)
   const secondaryKeywords = normalizeTextList(payload?.secondaryKeywords)
@@ -311,6 +362,28 @@ export function getMockRewriteResponse(payload = {}) {
   }
 }
 
+function normalizeAnalyzeSourcePayload(payload, fallbackInput = {}) {
+  const keywords = [...new Set([...normalizeTextList(fallbackInput?.userKeywords), ...normalizeTextList(payload?.keywords)])].slice(0, 12)
+  const coreInsights = normalizeTextList(payload?.coreInsights).slice(0, 6)
+  const reusableTopics = normalizeTextList(payload?.reusableTopics).slice(0, 6)
+  const valueTags = normalizeTextList(payload?.valueTags).slice(0, 6)
+  const suggestedArticleTypes = normalizeTextList(payload?.suggestedArticleTypes).slice(0, 6)
+  const confidenceValue = Number(payload?.confidence)
+  const confidence = Number.isFinite(confidenceValue) ? Math.max(0, Math.min(100, Math.round(confidenceValue))) : 80
+
+  return {
+    sourceCategory: String(payload?.sourceCategory || fallbackInput?.sourceCategory || '行业与趋势资料').trim(),
+    summary: truncateText(payload?.summary || '', 220),
+    coreInsights: coreInsights.length > 0 ? coreInsights : ['已完成基础解析，建议人工复核后纳入知识库。'],
+    keywords,
+    reusableTopics: reusableTopics.length > 0 ? reusableTopics : ['基于该资料延展行业趋势解读', '提炼为企业内容选题方向'],
+    valueTags: valueTags.length > 0 ? valueTags : ['行业参考'],
+    suggestedArticleTypes:
+      suggestedArticleTypes.length > 0 ? suggestedArticleTypes : ['行业趋势解读', '专题分析', 'FAQ'],
+    confidence,
+  }
+}
+
 export function extractJsonString(text) {
   const rawText = String(text ?? '').trim()
 
@@ -483,5 +556,18 @@ export async function rewriteArticleWithDeepSeek(payload) {
     return normalizeRewritePayload(rewritePayload, payload)
   } catch {
     throw createDeepSeekError('Failed to parse rewrite JSON returned by DeepSeek.', 502, createRawPreview(messageContent))
+  }
+}
+
+export async function analyzeSourceWithDeepSeek(payload) {
+  const { systemPrompt, userPrompt } = buildAnalyzeSourcePrompt(payload)
+  const messageContent = await requestDeepSeekJson({ systemPrompt, userPrompt })
+  const jsonString = extractJsonString(messageContent)
+
+  try {
+    const sourcePayload = JSON.parse(jsonString)
+    return normalizeAnalyzeSourcePayload(sourcePayload, payload)
+  } catch {
+    throw createDeepSeekError('Failed to parse source analysis JSON returned by DeepSeek.', 502, createRawPreview(messageContent))
   }
 }

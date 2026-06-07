@@ -575,6 +575,7 @@ function RewriteCenter() {
         ...current,
         articleSearch: article.title,
         originalContent: article.fullText,
+        seoKeywords: current.seoKeywords.trim() ? current.seoKeywords : (article.keywords ?? []).join(', '),
       }))
       return
     }
@@ -584,6 +585,7 @@ function RewriteCenter() {
       ...current,
       articleSearch: article.title,
       originalContent: article.fullText,
+      keepKeywords: current.keepKeywords.trim() ? current.keepKeywords : (article.keywords ?? []).join(', '),
     }))
   }
 
@@ -1095,7 +1097,7 @@ function RewriteCenter() {
               <span>SEO 优化关键词</span>
               <textarea
                 rows={3}
-                placeholder="请输入希望保留或强化的关键词"
+                placeholder="请输入希望保留或强化的 SEO 关键词，可用逗号分隔"
                 value={optimizeForm.seoKeywords}
                 onChange={(event) => updateOptimizeField('seoKeywords', event.target.value)}
               />
