@@ -13,7 +13,6 @@ export type GeneratorWorkspaceState = {
   form: Record<string, unknown>
   articlePreview: ArticlePreviewData
   templateName: string
-  selectedFiles: string[]
   painPointsExpanded: boolean
   sellingPointsExpanded: boolean
   generatedResult: GenerateArticleResponse | null

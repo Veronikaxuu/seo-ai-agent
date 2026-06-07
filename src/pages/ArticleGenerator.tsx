@@ -254,7 +254,6 @@ function buildWorkspaceStatePayload(params: {
   form: GeneratorForm
   articlePreview: ArticlePreviewData
   templateName: string
-  selectedFiles: string[]
   painPointsExpanded: boolean
   sellingPointsExpanded: boolean
   generatedResult: GenerateArticleResponse | null
@@ -266,7 +265,6 @@ function buildWorkspaceStatePayload(params: {
     form: params.form,
     articlePreview: params.articlePreview,
     templateName: params.templateName,
-    selectedFiles: params.selectedFiles,
     painPointsExpanded: params.painPointsExpanded,
     sellingPointsExpanded: params.sellingPointsExpanded,
     generatedResult: params.generatedResult,
@@ -283,8 +281,6 @@ function ArticleGenerator() {
   const [toast, setToast] = useState<ToastState | null>(null)
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false)
   const [templateName, setTemplateName] = useState('产品介绍模板')
-  const [fileSearchQuery, setFileSearchQuery] = useState('')
-  const [selectedFiles, setSelectedFiles] = useState<string[]>([])
   const [painPointsExpanded, setPainPointsExpanded] = useState(false)
   const [sellingPointsExpanded, setSellingPointsExpanded] = useState(false)
   const [actionLoadingKey, setActionLoadingKey] = useState<string | null>(null)
@@ -344,10 +340,7 @@ function ArticleGenerator() {
     void loadSourceContents()
   }, [])
 
-  const selectedSourceSummary = useMemo(
-    () => `已关联 ${linkedSourceCount} 类知识来源，已指定 ${selectedFiles.length} 个特定文件`,
-    [linkedSourceCount, selectedFiles.length],
-  )
+  const selectedSourceSummary = useMemo(() => `已关联 ${linkedSourceCount} 类知识来源`, [linkedSourceCount])
 
   const updateField = <K extends keyof GeneratorForm>(key: K, value: GeneratorForm[K]) => {
     setSaveStatus('编辑中')
@@ -364,12 +357,6 @@ function ArticleGenerator() {
         ? current.selectedSources.filter((item) => item !== value)
         : [...current.selectedSources, value],
     }))
-  }
-
-  const removeSelectedFile = (fileName: string) => {
-    setSaveStatus('编辑中')
-    setToast(null)
-    setSelectedFiles((current) => current.filter((item) => item !== fileName))
   }
 
   const appendRecommendedKeyword = (keyword: string) => {
@@ -400,20 +387,11 @@ function ArticleGenerator() {
   const getSelectedSourceContents = () => {
     return sourceContents.filter((source) => {
       const matchesCategory = form.selectedSources.includes(source.source_category)
-
-      if (!matchesCategory) {
-        return false
-      }
-
-      if (selectedFiles.length === 0) {
-        return true
-      }
-
-      return selectedFiles.includes(source.name)
+      return matchesCategory
     })
   }
 
-  const selectedSourceItems = useMemo(() => getSelectedSourceContents(), [form.selectedSources, selectedFiles, sourceContents])
+  const selectedSourceItems = useMemo(() => getSelectedSourceContents(), [form.selectedSources, sourceContents])
 
   const keywordRecommendationTags = useMemo(() => {
     const fromSources = selectedSourceItems.flatMap((source) => source.keywords)
@@ -433,11 +411,10 @@ function ArticleGenerator() {
     return (
       JSON.stringify(form) !== JSON.stringify(initialForm) ||
       JSON.stringify(articlePreview) !== JSON.stringify(emptyArticlePreview) ||
-      selectedFiles.length > 0 ||
       generatedResult !== null ||
       generatedAt !== null
     )
-  }, [articlePreview, form, generatedAt, generatedResult, selectedFiles])
+  }, [articlePreview, form, generatedAt, generatedResult])
 
   useEffect(() => {
     const editingDraft = getEditingDraft()
@@ -452,7 +429,6 @@ function ArticleGenerator() {
       setForm(restoredForm)
       setArticlePreview(restoredPreview)
       setTemplateName(editingDraft.draft.title)
-      setSelectedFiles(getStringArrayValue(editingDraft.draft.settingsSnapshot.selectedFiles))
       setPainPointsExpanded(Boolean(restoredForm.painPoints))
       setSellingPointsExpanded(Boolean(restoredForm.sellingPoints))
       setGeneratedResult(restoredResult)
@@ -470,7 +446,6 @@ function ArticleGenerator() {
       setForm(restoredForm)
       setArticlePreview(emptyArticlePreview)
       setTemplateName(editingTemplate.template.templateName)
-      setSelectedFiles(getStringArrayValue(editingTemplate.template.formSnapshot.selectedFiles))
       setPainPointsExpanded(Boolean(restoredForm.painPoints))
       setSellingPointsExpanded(Boolean(restoredForm.sellingPoints))
       setGeneratedResult(null)
@@ -486,7 +461,6 @@ function ArticleGenerator() {
       setForm(mergeGeneratorForm(savedWorkspace.form))
       setArticlePreview(mergeArticlePreview(savedWorkspace.articlePreview))
       setTemplateName(savedWorkspace.templateName || '产品介绍模板')
-      setSelectedFiles(savedWorkspace.selectedFiles ?? [])
       setPainPointsExpanded(Boolean(savedWorkspace.painPointsExpanded))
       setSellingPointsExpanded(Boolean(savedWorkspace.sellingPointsExpanded))
       setGeneratedResult(savedWorkspace.generatedResult ?? null)
@@ -513,7 +487,6 @@ function ArticleGenerator() {
         form,
         articlePreview,
         templateName,
-        selectedFiles,
         painPointsExpanded,
         sellingPointsExpanded,
         generatedResult,
@@ -533,7 +506,6 @@ function ArticleGenerator() {
     lastSavedDraftId,
     lastSavedTemplateId,
     painPointsExpanded,
-    selectedFiles,
     sellingPointsExpanded,
     templateName,
   ])
@@ -557,7 +529,6 @@ function ArticleGenerator() {
         form,
         articlePreview,
         templateName,
-        selectedFiles,
         painPointsExpanded,
         sellingPointsExpanded,
         generatedResult,
@@ -576,8 +547,6 @@ function ArticleGenerator() {
     setForm(initialForm)
     setArticlePreview(emptyArticlePreview)
     setTemplateName('产品介绍模板')
-    setFileSearchQuery('')
-    setSelectedFiles([])
     setPainPointsExpanded(false)
     setSellingPointsExpanded(false)
     setGeneratedResult(null)
@@ -594,7 +563,6 @@ function ArticleGenerator() {
   const settingsSnapshot = {
     taskTitle: form.taskTitle,
     sourceCategories: form.selectedSources,
-    selectedFiles,
     briefConfig: {
       objectType: form.objectType,
       objectName: form.objectName,
@@ -643,7 +611,6 @@ function ArticleGenerator() {
   const contentSnapshot = {
     title: generatedTitle,
     sourceCategories: form.selectedSources,
-    selectedFiles,
     articleLead: previewLeadText,
     articlePreview,
     generatedResult,
@@ -763,7 +730,7 @@ function ArticleGenerator() {
           ...settingsSnapshot,
           templateName: templateName.trim(),
         },
-        notes: selectedFiles.length > 0 ? `已指定文件：${selectedFiles.join('、')}` : null,
+        notes: null,
       })
 
       setLastSavedTemplateId(template.id)
@@ -866,15 +833,6 @@ function ArticleGenerator() {
         description="前面“数据源管理”模块上传或抓取的所有资料，会被系统自动归入以下 4 类；勾选某一类，即代表选择该类别下的所有文件作为本次文章生成的知识来源。"
       >
         <div className="control-stack">
-          <label className="field field--full">
-            <span>搜索特定文件</span>
-            <input
-              value={fileSearchQuery}
-              placeholder="搜索特定文件 / 产品资料 / 行业文章"
-              onChange={(event) => setFileSearchQuery(event.target.value)}
-            />
-          </label>
-
           <div className="checkbox-panel">
             {knowledgeSourceOptions.map((item) => (
               <label
@@ -893,27 +851,6 @@ function ArticleGenerator() {
               </label>
             ))}
           </div>
-
-          {selectedFiles.length > 0 ? (
-            <div className="selected-files">
-              <div className="field__row">
-                <span>已选择特定文件</span>
-              </div>
-              <div className="chip-group">
-                {selectedFiles.map((item) => (
-                  <button
-                    key={item}
-                    type="button"
-                    className="chip chip--dismissable"
-                    onClick={() => removeSelectedFile(item)}
-                  >
-                    {item}
-                    <span aria-hidden="true">×</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : null}
 
           <div className="inline-note">{selectedSourceSummary}</div>
         </div>
@@ -1192,7 +1129,7 @@ function ArticleGenerator() {
               </div>
             </div>
             {form.semanticMode === 'auto' ? (
-              <textarea rows={2} disabled value="AI 将结合主关键词、知识来源与已选特定文件自动补充语义扩展词" />
+              <textarea rows={2} disabled value="AI 将结合主关键词与知识来源自动补充语义扩展词" />
             ) : (
               <textarea
                 rows={2}
