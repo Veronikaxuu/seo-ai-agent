@@ -1,9 +1,64 @@
+import { useEffect, useState } from 'react'
 import SectionCard from '../components/SectionCard'
 import StatCard from '../components/StatCard'
 import StatusBadge from '../components/StatusBadge'
-import { dashboardStats, flowSteps, quickActions, recentTasks } from '../data/mockData'
+import { flowSteps, quickActions, recentTasks, type StatCardItem } from '../data/mockData'
+import { getDashboardStats, type DashboardStats } from '../lib/dashboardStats'
 
 function Dashboard() {
+  const [stats, setStats] = useState<DashboardStats | null>(null)
+
+  useEffect(() => {
+    let isActive = true
+
+    const loadStats = async () => {
+      const nextStats = await getDashboardStats()
+
+      if (!isActive) {
+        return
+      }
+
+      setStats(nextStats)
+    }
+
+    void loadStats()
+
+    return () => {
+      isActive = false
+    }
+  }, [])
+
+  const dashboardStats: StatCardItem[] = [
+    {
+      title: '已配置数据源',
+      value: stats ? String(stats.dataSourceCount) : '--',
+      description: '官网资料、文本资料和行业文章已沉淀为知识库内容。',
+      icon: 'sources',
+      tone: 'purple',
+    },
+    {
+      title: '已生成文章',
+      value: stats ? String(stats.generatedArticleCount) : '--',
+      description: '覆盖产品介绍、问题解答、对比测评与行业资讯。',
+      icon: 'articles',
+      tone: 'pink',
+    },
+    {
+      title: '本月生成任务',
+      value: stats ? String(stats.monthlyTaskCount) : '--',
+      description: '本月新增的正式文章与草稿任务数量。',
+      icon: 'tasks',
+      tone: 'green',
+    },
+    {
+      title: '待优化文章',
+      value: stats ? String(stats.pendingOptimizationCount) : '--',
+      description: '当前保存在任务中心、可继续优化或编辑的草稿数量。',
+      icon: 'optimize',
+      tone: 'yellow',
+    },
+  ]
+
   return (
     <div className="dashboard-page">
       <section className="page-title-banner page-title-banner--home">
