@@ -15,6 +15,7 @@ import {
 } from '../data/mockData'
 import { generateArticle, type GenerateArticleResponse } from '../lib/aiGeneration'
 import type { ArticleDraftDetail } from '../lib/articleGeneration'
+import { cleanGeneratedContent, cleanGeneratedParagraphs, cleanGeneratedText } from '../lib/contentFormatters'
 import {
   createArticleDraft,
   createArticleTaskTemplate,
@@ -116,15 +117,21 @@ function splitKeywords(value: string): string[] {
 }
 
 function buildPreviewBody(articlePreview: ArticlePreviewData): string[] {
-  return articlePreview.sections.flatMap((section) => section.paragraphs)
+  return cleanGeneratedParagraphs(articlePreview.sections.flatMap((section) => section.paragraphs))
 }
 
-function buildFullText(title: string, articlePreview: ArticlePreviewData, leadText: string): string {
-  return [title, leadText, ...articlePreview.sections.flatMap((section) => [section.heading, ...section.paragraphs]), 'CTA', articlePreview.cta].join('\n\n')
+function buildFullText(articlePreview: ArticlePreviewData, leadText: string): string {
+  const blocks = [
+    leadText,
+    ...articlePreview.sections.flatMap((section) => [section.heading, ...section.paragraphs].filter(Boolean)),
+    articlePreview.cta,
+  ].filter(Boolean)
+
+  return cleanGeneratedContent(blocks.join('\n\n'))
 }
 
 function buildArticleSections(content: string): ArticlePreviewData['sections'] {
-  const blocks = content
+  const blocks = cleanGeneratedContent(content)
     .split(/\n{2,}/)
     .map((block) => block.trim())
     .filter(Boolean)
@@ -152,7 +159,7 @@ function buildArticleSections(content: string): ArticlePreviewData['sections'] {
       .filter(Boolean)
 
     sections.push({
-      heading: pendingHeading || `正文内容 ${sections.length + 1}`,
+      heading: pendingHeading || '',
       paragraphs: paragraphs.length > 0 ? paragraphs : [normalizedBlock],
     })
 
@@ -160,7 +167,7 @@ function buildArticleSections(content: string): ArticlePreviewData['sections'] {
 
     if (index === blocks.length - 1 && sections.length === 0) {
       sections.push({
-        heading: '正文内容',
+        heading: '',
         paragraphs: [normalizedBlock],
       })
     }
@@ -176,9 +183,9 @@ function buildArticlePreviewFromResponse(response: GenerateArticleResponse, incl
   return {
     seoScore: response.score,
     seoState: `${response.scoreLabel} / DeepSeek生成结果`,
-    seoSummary: response.summary,
+    seoSummary: cleanGeneratedText(response.summary),
     titleTag: response.seoTitle,
-    metaDescription: response.metaDescription,
+    metaDescription: cleanGeneratedText(response.metaDescription),
     wordCount: `${normalizedLength}字`,
     sections,
     cta: includeCta ? '如需继续优化标题、摘要或多渠道改写，可在保存后进入智能改写中心继续处理。' : '',
@@ -233,7 +240,7 @@ function buildGeneratedResultFromDraft(detail: ArticleDraftDetail): GenerateArti
     title: detail.title,
     seoTitle: detail.titleTag,
     metaDescription: detail.metaDescription,
-    content: detail.fullText || detail.previewBody.join('\n\n'),
+    content: cleanGeneratedContent(detail.fullText || detail.previewBody.join('\n\n')),
     primaryKeywords: getStringArrayValue(keywordGroups.primaryKeywords),
     secondaryKeywords: getStringArrayValue(keywordGroups.secondaryKeywords),
     semanticKeywords: getStringArrayValue(keywordGroups.semanticKeywords),
@@ -607,6 +614,17 @@ function ArticleGenerator() {
     fullForm: form,
   }
 
+  const cleanedPreviewBody = buildPreviewBody(articlePreview)
+  const cleanedSummary = cleanGeneratedText(articlePreview.seoSummary)
+  const cleanedMetaDescription = cleanGeneratedText(articlePreview.metaDescription)
+  const cleanedFullText = buildFullText(articlePreview, previewLeadText)
+  const cleanedBodySections = articlePreview.sections
+    .map((section) => ({
+      heading: cleanGeneratedText(section.heading),
+      paragraphs: cleanGeneratedParagraphs(section.paragraphs),
+    }))
+    .filter((section) => section.heading || section.paragraphs.length > 0)
+
   const contentSnapshot = {
     title: generatedTitle,
     sourceCategories: form.selectedSources,
@@ -688,13 +706,13 @@ function ArticleGenerator() {
         articleType: form.articleType,
         taskTemplateId: lastSavedTemplateId,
         titleTag: articlePreview.titleTag,
-        metaDescription: articlePreview.metaDescription,
-        summary: articlePreview.seoSummary,
-        previewBody: buildPreviewBody(articlePreview),
-        fullText: buildFullText(generatedTitle, articlePreview, previewLeadText),
+        metaDescription: cleanedMetaDescription,
+        summary: cleanedSummary,
+        previewBody: cleanedPreviewBody,
+        fullText: cleanedFullText,
         seoScore: articlePreview.seoScore,
         seoState: articlePreview.seoState,
-        seoSummary: articlePreview.seoSummary,
+        seoSummary: cleanedSummary,
         settingsSnapshot,
         contentSnapshot,
       })
@@ -759,17 +777,14 @@ function ArticleGenerator() {
         articleType: form.articleType,
         keywords: allKeywords,
         titleTag: articlePreview.titleTag,
-        metaDescription: articlePreview.metaDescription,
-        summary: articlePreview.seoSummary,
-        previewBody: buildPreviewBody(articlePreview),
-        bodySections: articlePreview.sections.map((section) => ({
-          heading: section.heading,
-          paragraphs: section.paragraphs,
-        })),
-        fullText: buildFullText(generatedTitle, articlePreview, previewLeadText),
+        metaDescription: cleanedMetaDescription,
+        summary: cleanedSummary,
+        previewBody: cleanedPreviewBody,
+        bodySections: cleanedBodySections,
+        fullText: cleanedFullText,
         seoScore: articlePreview.seoScore,
         seoState: articlePreview.seoState,
-        seoSummary: articlePreview.seoSummary,
+        seoSummary: cleanedSummary,
         sourceDraftId: lastSavedDraftId,
         contentSnapshot,
       })
@@ -790,11 +805,11 @@ function ArticleGenerator() {
       return
     }
 
-    const fullText = [
-      generatedTitle,
-      ...articlePreview.sections.flatMap((section) => [section.heading, ...section.paragraphs]),
-      articlePreview.cta,
-    ].join('\n\n')
+    const fullText = cleanGeneratedContent(
+      [...articlePreview.sections.flatMap((section) => [section.heading, ...section.paragraphs]), articlePreview.cta]
+        .filter(Boolean)
+        .join('\n\n'),
+    )
 
     try {
       await navigator.clipboard.writeText(fullText)
@@ -811,10 +826,10 @@ function ArticleGenerator() {
 
       saveRewriteFromGeneratedArticle({
         title: generatedTitle,
-        content: buildFullText(generatedTitle, articlePreview, previewLeadText),
+        content: cleanedFullText,
         article_type: form.articleType,
         seo_title: articlePreview.titleTag,
-        meta_description: articlePreview.metaDescription,
+        meta_description: cleanedMetaDescription,
         primary_keywords: primaryKeywords,
         secondary_keywords: secondaryKeywords,
         semantic_keywords: semanticKeywords,
@@ -1330,15 +1345,15 @@ function ArticleGenerator() {
                 {previewLeadText}
               </p>
               {articlePreview.sections.map((section) => (
-                <section key={section.heading} className="article-preview__section">
-                  <h2>{section.heading}</h2>
+                <section key={`${section.heading}-${section.paragraphs.join('-')}`} className="article-preview__section">
+                  {section.heading ? <h2>{section.heading}</h2> : null}
                   {section.paragraphs.map((paragraph) => (
                     <p key={paragraph}>{paragraph}</p>
                   ))}
                 </section>
               ))}
               <div className="article-preview__cta">
-                <strong>CTA</strong>
+                <strong>下一步建议</strong>
                 <p>{articlePreview.cta}</p>
               </div>
             </article>

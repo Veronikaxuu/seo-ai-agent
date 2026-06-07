@@ -6,6 +6,7 @@ import {
   getGeneratedArticles,
   type GeneratedArticleListItem,
 } from '../lib/generatedArticles'
+import { cleanGeneratedContent, cleanGeneratedText } from '../lib/contentFormatters'
 import { addToPublishQueue } from '../lib/publishQueue'
 import {
   exportFormatOptions,
@@ -52,19 +53,19 @@ function extractBodyText(record: GeneratedArticleListItem): string {
   const snapshotBody = pickFirstString(contentSnapshot, ['content', 'body', 'markdown', 'generated_content', 'raw_content'])
 
   if (directBody) {
-    return directBody
+    return cleanGeneratedContent(directBody)
   }
 
   if (record.fullText.trim()) {
-    return record.fullText.trim()
+    return cleanGeneratedContent(record.fullText.trim())
   }
 
   if (snapshotBody) {
-    return snapshotBody
+    return cleanGeneratedContent(snapshotBody)
   }
 
   if (record.previewBody.length > 0) {
-    return record.previewBody.join('\n\n').trim()
+    return cleanGeneratedContent(record.previewBody.join('\n\n').trim())
   }
 
   return ''
@@ -88,9 +89,9 @@ function extractDetailMetaDescription(record: GeneratedArticleListItem): string 
   const contentSnapshot = isRecord(source.contentSnapshot) ? source.contentSnapshot : {}
 
   return (
-    pickFirstString(source, ['meta_description', 'metaDescription', 'seo_meta_description']) ||
-    pickFirstString(contentSnapshot, ['meta_description', 'metaDescription', 'seo_meta_description']) ||
-    record.metaDescription.trim() ||
+    cleanGeneratedText(pickFirstString(source, ['meta_description', 'metaDescription', 'seo_meta_description'])) ||
+    cleanGeneratedText(pickFirstString(contentSnapshot, ['meta_description', 'metaDescription', 'seo_meta_description'])) ||
+    cleanGeneratedText(record.metaDescription.trim()) ||
     '暂无 Meta Description'
   )
 }
@@ -99,9 +100,9 @@ function extractDetailSummary(record: GeneratedArticleListItem, bodyText: string
   const source = record as unknown as Record<string, unknown>
   const contentSnapshot = isRecord(source.contentSnapshot) ? source.contentSnapshot : {}
   const explicitSummary =
-    pickFirstString(source, ['summary', 'article_summary', 'excerpt']) ||
-    pickFirstString(contentSnapshot, ['summary', 'article_summary', 'excerpt']) ||
-    record.summary.trim()
+    cleanGeneratedText(pickFirstString(source, ['summary', 'article_summary', 'excerpt'])) ||
+    cleanGeneratedText(pickFirstString(contentSnapshot, ['summary', 'article_summary', 'excerpt'])) ||
+    cleanGeneratedText(record.summary.trim())
 
   if (explicitSummary) {
     return explicitSummary
@@ -236,12 +237,15 @@ function ContentGenerationRecords() {
           title: publishRecord.title,
           articleType: publishRecord.articleType,
           titleTag: publishRecord.titleTag,
-          metaDescription: publishRecord.metaDescription,
-          summary: publishRecord.summary,
+          metaDescription: cleanGeneratedText(publishRecord.metaDescription),
+          summary: cleanGeneratedText(publishRecord.summary),
           keywords: publishRecord.keywords,
-          previewBody: publishRecord.previewBody,
-          fullText: publishRecord.fullText,
-          content: publishRecord.fullText,
+          previewBody: cleanGeneratedContent(publishRecord.previewBody.join('\n\n'))
+            .split(/\n{2,}/)
+            .map((item) => item.trim())
+            .filter(Boolean),
+          fullText: cleanGeneratedContent(publishRecord.fullText),
+          content: cleanGeneratedContent(publishRecord.fullText),
         },
         note: 'V1 仅加入发布准备列表，不做真实官网发布。',
       })
@@ -250,7 +254,7 @@ function ContentGenerationRecords() {
       showToast(
         wasCreated
           ? '已加入发布准备列表，可在官网对接 / 导出设置中继续处理。'
-          : '该文章已在待发布列表中。',
+          : '该发布配置已在待发布列表中。',
       )
     } catch (error) {
       const message = error instanceof Error ? error.message : '未知错误'

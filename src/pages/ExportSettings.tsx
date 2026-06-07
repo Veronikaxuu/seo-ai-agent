@@ -11,6 +11,7 @@ import {
 } from '../data/mockData'
 import {
   deletePublishQueueItem,
+  formatPublishContent,
   getPublishQueue,
   updatePublishQueueStatus,
   type PublishQueueItem,
@@ -30,105 +31,6 @@ type ConnectionState = '未测试' | '模拟连接成功' | '配置缺失'
 type ToastState = {
   type: 'success' | 'error'
   message: string
-}
-
-function getPublishBodyText(record: PublishQueueItem) {
-  if (record.fullText.trim()) {
-    return record.fullText.trim()
-  }
-
-  if (record.previewBody.length) {
-    return record.previewBody.join('\n\n').trim()
-  }
-
-  return ''
-}
-
-function getPublishSummary(record: PublishQueueItem) {
-  if (record.summary.trim()) {
-    return record.summary.trim()
-  }
-
-  const bodyText = getPublishBodyText(record).replace(/\s+/g, ' ').trim()
-
-  if (!bodyText) {
-    return '暂无摘要'
-  }
-
-  return bodyText.length > 120 ? `${bodyText.slice(0, 120)}...` : bodyText
-}
-
-function buildMarkdownContent(record: PublishQueueItem) {
-  const keywords = record.keywords.length ? record.keywords.join('、') : '暂无'
-  const body = getPublishBodyText(record)
-
-  return `# ${record.title}
-
-- 文章类型：${record.articleType}
-- 发布方式：${record.publishMethodLabel}
-- 发布路径：${record.publishPath}
-- 导出格式：${record.publishMethod === 'export_file' ? record.publishFormatLabel : '不适用'}
-- SEO 关键词：${keywords}
-- Meta Description：${record.metaDescription || '暂无'}
-
-## 摘要
-
-${getPublishSummary(record)}
-
-## 正文
-
-${body || '暂无正文'}
-`
-}
-
-function buildExportFile(record: PublishQueueItem): { content: string; extension: string; mimeType: string } {
-  const body = getPublishBodyText(record) || '暂无正文'
-  const summary = getPublishSummary(record)
-  const metaDescription = record.metaDescription || '暂无'
-
-  switch (record.publishFormat) {
-    case 'plain_text':
-      return {
-        content: `标题：${record.title}\n文章类型：${record.articleType}\n发布路径：${record.publishPath}\nMeta Description：${metaDescription}\n\n摘要：\n${summary}\n\n正文：\n${body}\n`,
-        extension: 'txt',
-        mimeType: 'text/plain;charset=utf-8',
-      }
-    case 'html':
-      return {
-        content: `<!doctype html>
-<html lang="zh-CN">
-  <head>
-    <meta charset="utf-8" />
-    <title>${record.title}</title>
-    <meta name="description" content="${metaDescription}" />
-  </head>
-  <body>
-    <article>
-      <h1>${record.title}</h1>
-      <p><strong>文章类型：</strong>${record.articleType}</p>
-      <p><strong>发布路径：</strong>${record.publishPath}</p>
-      <section>
-        <h2>摘要</h2>
-        <p>${summary}</p>
-      </section>
-      <section>
-        <h2>正文</h2>
-        <pre>${body}</pre>
-      </section>
-    </article>
-  </body>
-</html>`,
-        extension: 'html',
-        mimeType: 'text/html;charset=utf-8',
-      }
-    case 'markdown':
-    default:
-      return {
-        content: buildMarkdownContent(record),
-        extension: 'md',
-        mimeType: 'text/markdown;charset=utf-8',
-      }
-  }
 }
 
 function getQueueStatusTone(status: string) {
@@ -236,7 +138,8 @@ function ExportSettings() {
 
   const handleCopyContent = async (record: PublishQueueItem) => {
     try {
-      await navigator.clipboard.writeText(record.fullText || record.previewBody.join('\n\n'))
+      const formatted = formatPublishContent(record)
+      await navigator.clipboard.writeText(formatted.content)
       showToast('已复制待发布内容。')
     } catch {
       showToast('复制失败，请检查浏览器剪贴板权限。', 'error')
@@ -244,7 +147,7 @@ function ExportSettings() {
   }
 
   const handleExportMarkdown = (record: PublishQueueItem) => {
-    const exportFile = buildExportFile(record)
+    const exportFile = formatPublishContent(record)
     const blob = new Blob([exportFile.content], { type: exportFile.mimeType })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
@@ -295,11 +198,13 @@ function ExportSettings() {
       return null
     }
 
+    const formattedContent = formatPublishContent(viewRecord)
+
     return {
       title: viewRecord.title.trim() || '未命名文章',
-      summary: getPublishSummary(viewRecord),
       metaDescription: viewRecord.metaDescription.trim() || '暂无 Meta Description',
-      bodyText: getPublishBodyText(viewRecord) || '暂无正文内容',
+      currentFormat: formattedContent.formatLabel,
+      bodyText: formattedContent.content || '暂无正文内容',
     }
   }, [viewRecord])
 
@@ -613,15 +518,15 @@ function ExportSettings() {
                 <div className="record-detail__text">{viewDetailData?.title || '未命名文章'}</div>
               </div>
               <div className="record-detail__item">
-                <span className="record-detail__label">文章摘要</span>
-                <div className="record-detail__text">{viewDetailData?.summary || '暂无摘要'}</div>
+                <span className="record-detail__label">当前格式</span>
+                <div className="record-detail__text">{viewDetailData?.currentFormat || 'Markdown'}</div>
               </div>
               <div className="record-detail__item">
                 <span className="record-detail__label">Meta Description</span>
                 <div className="record-detail__text">{viewDetailData?.metaDescription || '暂无 Meta Description'}</div>
               </div>
               <div className="record-detail__item">
-                <span className="record-detail__label">正文预览</span>
+                <span className="record-detail__label">格式化内容</span>
                 <div className="record-detail__body">{viewDetailData?.bodyText || '暂无正文内容'}</div>
               </div>
             </div>

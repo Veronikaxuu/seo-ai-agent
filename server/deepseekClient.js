@@ -62,6 +62,27 @@ function truncateText(value, maxLength) {
   return `${text.slice(0, maxLength)}...`
 }
 
+function cleanStandalonePlaceholderHeadings(content) {
+  const rawContent = String(content ?? '').replace(/\r\n/g, '\n').trim()
+
+  if (!rawContent) {
+    return ''
+  }
+
+  const cleaned = rawContent
+    .split('\n')
+    .filter((line) => {
+      return !/^(?:#{1,6}\s*)?(?:正文内容\s*\d+|正文预览|CTA|内容预览|正文结构|结构标题|模块\s*\d+|section\s*\d+|content\s*\d+)\s*$/i.test(
+        line.trim(),
+      )
+    })
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+
+  return cleaned
+}
+
 function summarizeSelectedSources(selectedSources) {
   if (!Array.isArray(selectedSources) || selectedSources.length === 0) {
     return '无可用资料来源。请谨慎生成，不要编造无法确认的事实。'
@@ -106,6 +127,7 @@ function buildGenerateArticlePrompt(payload) {
     '你必须只返回合法 JSON，不要输出 Markdown 代码块，不要输出解释文字，不要输出 JSON 以外的任何内容。',
     '如果资料中没有明确事实，不要编造具体数据、案例、客户名称、年份结论或无法验证的承诺。',
     '文章要尽量使用自然中文，兼顾 SEO 与可读性。',
+    '正文必须面向真实读者，不要暴露提示词结构、字段名、模块名或内部占位说明。',
   ].join('\n')
 
   const userPrompt = [
@@ -128,6 +150,9 @@ function buildGenerateArticlePrompt(payload) {
     '',
     '写作要求：',
     '- content 字段返回完整中文正文字符串，段落之间用两个换行分隔。',
+    '- content 中的小标题必须使用自然语义标题，不要使用“正文内容1 / 正文内容2 / 正文内容X / 正文预览 / CTA”等占位标题。',
+    '- 如果需要结尾行动引导，请使用自然标题，例如“选购建议”“使用建议”“总结”“下一步建议”，不要把“CTA”作为独立标题。',
+    '- 不要在 content 中出现内部结构提示词、模块编号、字段名解释或 prompt 痕迹。',
     '- score 返回 0 到 100 之间的整数。',
     '- scoreLabel 返回简短中文标签，例如“可发布”“需优化”“优秀”。',
     '- metaDescription 控制在 80 到 140 个中文字符以内。',
@@ -360,11 +385,13 @@ export function normalizeGeneratedArticlePayload(payload, fallbackInput = {}) {
   const scoreValue = Number(payload?.score)
   const safeScore = Number.isFinite(scoreValue) ? Math.max(0, Math.min(100, Math.round(scoreValue))) : 80
 
+  const cleanedContent = cleanStandalonePlaceholderHeadings(payload?.content || '')
+
   return {
     title: String(payload?.title || fallbackInput?.articleTopic || '未命名文章').trim(),
     seoTitle: String(payload?.seoTitle || payload?.title || fallbackInput?.articleTopic || '未命名文章').trim(),
     metaDescription: truncateText(payload?.metaDescription || payload?.summary || '', 140),
-    content: String(payload?.content || '').trim(),
+    content: cleanedContent,
     primaryKeywords,
     secondaryKeywords,
     semanticKeywords,
