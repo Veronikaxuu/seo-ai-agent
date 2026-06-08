@@ -1,3 +1,5 @@
+import { API_BASE_URL } from './apiConfig'
+
 export type FetchWebsitePayload = {
   url: string
 }
@@ -11,17 +13,8 @@ export type FetchWebsiteResponse = {
   status: 'success'
 }
 
-const DEFAULT_AI_SERVER_BASE_URL = 'http://localhost:8787'
-
-function getAiServerBaseUrl() {
-  const configuredBaseUrl = import.meta.env.VITE_AI_SERVER_BASE_URL
-  return typeof configuredBaseUrl === 'string' && configuredBaseUrl.trim()
-    ? configuredBaseUrl.trim().replace(/\/+$/, '')
-    : DEFAULT_AI_SERVER_BASE_URL
-}
-
 export async function fetchWebsiteContent(payload: FetchWebsitePayload): Promise<FetchWebsiteResponse> {
-  const response = await fetch(`${getAiServerBaseUrl()}/api/fetch-website`, {
+  const response = await fetch(`${API_BASE_URL}/api/fetch-website`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

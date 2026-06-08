@@ -1,4 +1,5 @@
 import type { DataSourceContentItem } from './dataSources'
+import { API_BASE_URL } from './apiConfig'
 
 export type GenerateArticlePayload = {
   articleTopic: string
@@ -37,22 +38,8 @@ export type GenerateArticleResponse = {
   summary: string
 }
 
-function getAiServerBaseUrl() {
-  const configuredUrl = import.meta.env.VITE_AI_SERVER_BASE_URL
-
-  if (configuredUrl) {
-    return configuredUrl.replace(/\/+$/, '')
-  }
-
-  if (typeof window !== 'undefined') {
-    return `${window.location.protocol}//${window.location.hostname}:8787`
-  }
-
-  return 'http://localhost:8787'
-}
-
 export async function generateArticle(payload: GenerateArticlePayload): Promise<GenerateArticleResponse> {
-  const response = await fetch(`${getAiServerBaseUrl()}/api/generate-article`, {
+  const response = await fetch(`${API_BASE_URL}/api/generate-article`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

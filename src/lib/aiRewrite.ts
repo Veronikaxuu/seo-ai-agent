@@ -1,3 +1,5 @@
+import { API_BASE_URL } from './apiConfig'
+
 export type RewriteArticlePayload = {
   mode: 'optimize' | 'repurpose'
   sourceTitle: string
@@ -27,25 +29,11 @@ export type RewriteArticleResponse = {
   scoreLabel: string
 }
 
-function getAiServerBaseUrl() {
-  const configuredUrl = import.meta.env.VITE_AI_SERVER_BASE_URL
-
-  if (configuredUrl) {
-    return configuredUrl.replace(/\/+$/, '')
-  }
-
-  if (typeof window !== 'undefined') {
-    return `${window.location.protocol}//${window.location.hostname}:8787`
-  }
-
-  return 'http://localhost:8787'
-}
-
 export async function rewriteArticle(payload: RewriteArticlePayload): Promise<RewriteArticleResponse> {
   let response: Response
 
   try {
-    response = await fetch(`${getAiServerBaseUrl()}/api/rewrite-article`, {
+    response = await fetch(`${API_BASE_URL}/api/rewrite-article`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

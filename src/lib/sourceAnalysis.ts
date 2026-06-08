@@ -1,3 +1,5 @@
+import { API_BASE_URL } from './apiConfig'
+
 export type AnalyzeSourcePayload = {
   sourceType: 'article' | 'file' | 'website'
   sourceName: string
@@ -19,17 +21,8 @@ export type AnalyzeSourceResponse = {
   confidence: number
 }
 
-const DEFAULT_AI_SERVER_BASE_URL = 'http://localhost:8787'
-
-function getAiServerBaseUrl() {
-  const configuredBaseUrl = import.meta.env.VITE_AI_SERVER_BASE_URL
-  return typeof configuredBaseUrl === 'string' && configuredBaseUrl.trim()
-    ? configuredBaseUrl.trim().replace(/\/+$/, '')
-    : DEFAULT_AI_SERVER_BASE_URL
-}
-
 export async function analyzeSource(payload: AnalyzeSourcePayload): Promise<AnalyzeSourceResponse> {
-  const response = await fetch(`${getAiServerBaseUrl()}/api/analyze-source`, {
+  const response = await fetch(`${API_BASE_URL}/api/analyze-source`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
