@@ -91,7 +91,12 @@ function Dashboard() {
           <div className="flow-steps">
             {flowSteps.map((step, index) => (
               <div key={step} className="flow-step">
-                <span className="flow-step__index">{String(index + 1).padStart(2, '0')}</span>
+                <div className="flow-step__meta">
+                  <span className="flow-step__index">{String(index + 1).padStart(2, '0')}</span>
+                  <span className={`flow-step__icon flow-step__icon--${getFlowTone(index)}`} aria-hidden="true">
+                    {renderFlowIcon(index)}
+                  </span>
+                </div>
                 <strong>{step}</strong>
               </div>
             ))}
@@ -151,6 +156,60 @@ function Dashboard() {
       </div>
     </div>
   )
+}
+
+function getFlowTone(index: number) {
+  const tones = ['purple', 'green', 'yellow', 'purple', 'green', 'pink'] as const
+  return tones[index] ?? 'purple'
+}
+
+function renderFlowIcon(index: number) {
+  switch (index) {
+    case 0:
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <rect x="4" y="5" width="16" height="5" rx="2" />
+          <rect x="4" y="14" width="16" height="5" rx="2" />
+          <path d="M8 8h.01M8 17h.01" />
+        </svg>
+      )
+    case 1:
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <path d="M8 4.5h8l3 3V19a2 2 0 0 1-2 2H8a3 3 0 0 1-3-3V7.5a3 3 0 0 1 3-3Z" />
+          <path d="M14.5 4.5v4h4M8.5 12h7M8.5 15.5h5" />
+        </svg>
+      )
+    case 2:
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <circle cx="11" cy="11" r="6" />
+          <path d="m20 20-3.5-3.5M11 8.5v5M8.5 11h5" />
+        </svg>
+      )
+    case 3:
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <path d="M12 4 9.5 9 4 9.7l4 3.9-.9 5.4 4.9-2.7 4.9 2.7-.9-5.4 4-3.9-5.5-.7L12 4Z" />
+        </svg>
+      )
+    case 4:
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <path d="m14 4 1.2 3.3L18.5 8.5l-3.3 1.2L14 13l-1.2-3.3L9.5 8.5l3.3-1.2L14 4Z" />
+          <path d="m7 13 1.4 3.6L12 18l-3.6 1.4L7 23l-1.4-3.6L2 18l3.6-1.4L7 13Z" />
+        </svg>
+      )
+    case 5:
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <path d="M5 19c4-1 8.5-5.5 9.5-9.5L19 5l-2 7 2 2-7 2-2-2-5 5Z" />
+          <path d="M13 6h5v5" />
+        </svg>
+      )
+    default:
+      return null
+  }
 }
 
 export default Dashboard
