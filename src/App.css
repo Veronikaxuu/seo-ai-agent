@@ -186,7 +186,6 @@
 .placeholder-card p,
 .placeholder-aside p,
 .placeholder-aside li,
-.task-table__row span,
 .article-preview p,
 .field input,
 .field textarea,
@@ -703,10 +702,6 @@
   gap: var(--space-page);
 }
 
-.dashboard-page__table {
-  grid-column: 1 / -1;
-}
-
 .section-card__header {
   display: flex;
   justify-content: space-between;
@@ -830,7 +825,6 @@
 .quick-action-card strong,
 .flow-step strong,
 .placeholder-card h3,
-.task-table__row strong,
 .workspace-header__status,
 .seo-score-panel strong,
 .result-card strong,
@@ -864,49 +858,6 @@
   line-height: 1.55;
 }
 
-.task-table {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.task-table__head,
-.task-table__row {
-  display: grid;
-  grid-template-columns: 2.4fr 1fr 0.9fr 0.9fr 0.8fr;
-  gap: 12px;
-  align-items: center;
-}
-
-.task-table__head {
-  padding: 0 12px 8px;
-  font-size: 13px;
-  color: var(--text-light);
-  font-weight: 600;
-}
-
-.task-table__row {
-  min-height: 56px;
-  padding: 16px 12px;
-  border-radius: 18px;
-  background: rgba(255, 255, 255, 0.96);
-  border: 1px solid var(--border);
-  transition:
-    background-color 0.2s ease,
-    border-color 0.2s ease;
-}
-
-.task-table__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.task-table__actions .button--table {
-  text-decoration: none;
-}
-
-.task-table__row:hover,
 .task-center-table__row:hover,
 .content-records-table__row:hover,
 .publish-queue-table__row:hover,
@@ -1289,8 +1240,6 @@
   color: var(--accent-strong);
 }
 
-.task-table__row .table-tag,
-.task-table__row .keyword-tag,
 .data-source-table__row .table-tag,
 .data-source-table__row .keyword-tag,
 .content-records-table__row .table-tag,
@@ -1300,7 +1249,6 @@
   color: inherit;
 }
 
-.task-table__row .table-tag--purple,
 .data-source-table__row .table-tag--purple,
 .content-records-table__row .table-tag--purple,
 .publish-queue-table__row .table-tag--purple {
@@ -1311,7 +1259,6 @@
   color: var(--text-light);
 }
 
-.task-table__row .keyword-tag,
 .data-source-table__row .keyword-tag,
 .content-records-table__row .keyword-tag,
 .publish-queue-table__row .keyword-tag {
@@ -2459,11 +2406,6 @@
     flex-direction: column;
   }
 
-  .task-table__head,
-  .task-table__row {
-    grid-template-columns: 1.6fr 1fr 1fr;
-  }
-
   .task-center-filters {
     grid-template-columns: 1fr 1fr;
   }
@@ -2494,13 +2436,6 @@
   .data-source-table__head,
   .data-source-table__row {
     grid-template-columns: 1.6fr 0.7fr 1.1fr 0.8fr;
-  }
-
-  .task-table__head span:nth-child(4),
-  .task-table__head span:nth-child(5),
-  .task-table__row span:nth-child(4),
-  .task-table__row div:nth-child(5) {
-    display: none;
   }
 
   .task-center-table__head span:nth-child(3),

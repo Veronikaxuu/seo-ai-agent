@@ -23,15 +23,6 @@ export type StatCardItem = {
   tone: 'purple' | 'pink' | 'green' | 'yellow'
 }
 
-export type TaskItem = {
-  id: string
-  name: string
-  articleType: string
-  status: string
-  statusTone: BadgeTone
-  updatedAt: string
-}
-
 export type QuickAction = {
   title: string
   description: string
@@ -189,49 +180,6 @@ export const flowSteps = [
   '智能改写',
   '导出发布',
 ] as const
-
-export const recentTasks: TaskItem[] = [
-  {
-    id: 'task-001',
-    name: '玻尿酸保湿精华液产品介绍',
-    articleType: '产品介绍',
-    status: '已完成',
-    statusTone: 'green',
-    updatedAt: '今天 15:10',
-  },
-  {
-    id: 'task-002',
-    name: '中小企业如何提升官网SEO',
-    articleType: '解决方案',
-    status: '运行中',
-    statusTone: 'purple',
-    updatedAt: '今天 14:36',
-  },
-  {
-    id: 'task-003',
-    name: '2026年美妆行业内容趋势',
-    articleType: '行业资讯',
-    status: '待优化',
-    statusTone: 'yellow',
-    updatedAt: '今天 11:42',
-  },
-  {
-    id: 'task-004',
-    name: '敏感肌如何选择补水产品',
-    articleType: '问题解答',
-    status: '草稿',
-    statusTone: 'gray',
-    updatedAt: '昨天 18:20',
-  },
-  {
-    id: 'task-005',
-    name: 'AI内容运营工具对比',
-    articleType: '对比测评',
-    status: '已完成',
-    statusTone: 'green',
-    updatedAt: '昨天 10:18',
-  },
-]
 
 export const quickActions: QuickAction[] = [
   {

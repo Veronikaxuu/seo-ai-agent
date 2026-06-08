@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
 import SectionCard from '../components/SectionCard'
 import StatCard from '../components/StatCard'
-import StatusBadge from '../components/StatusBadge'
-import { flowSteps, quickActions, recentTasks, type StatCardItem } from '../data/mockData'
+import { flowSteps, quickActions, type StatCardItem } from '../data/mockData'
 import { getDashboardStats, type DashboardStats } from '../lib/dashboardStats'
 
 function Dashboard() {
@@ -115,41 +114,6 @@ function Dashboard() {
                 <p>{action.description}</p>
                 <span>进入模块</span>
               </a>
-            ))}
-          </div>
-        </SectionCard>
-
-        <SectionCard
-          title="最近任务列表"
-          description="展示最近 5 条任务及其当前状态，用于体现任务管理和人工介入节点。"
-          className="dashboard-page__table"
-        >
-          <div className="task-table">
-            <div className="task-table__head">
-              <span>任务名称</span>
-              <span>文章类型</span>
-              <span>状态</span>
-              <span>更新时间</span>
-              <span>操作</span>
-            </div>
-            {recentTasks.map((task) => (
-              <div key={task.id} className="task-table__row">
-                <strong>{task.name}</strong>
-                <span className="table-tag table-tag--purple">{task.articleType}</span>
-                <StatusBadge label={task.status} tone={task.statusTone} />
-                <span>{task.updatedAt}</span>
-                <div className="task-table__actions">
-                  <a className="button button--table" href="#article-generator">
-                    查看
-                  </a>
-                  <a
-                    className="button button--table"
-                    href={task.status === '已完成' ? '#rewrite-center' : '#article-generator'}
-                  >
-                    {task.status === '已完成' ? '改写' : '继续'}
-                  </a>
-                </div>
-              </div>
             ))}
           </div>
         </SectionCard>
